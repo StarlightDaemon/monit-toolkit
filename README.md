@@ -1,8 +1,8 @@
 # Monit Toolkit
 
-**Version 0.3.0**
+**Version 0.3.1**
 
-Monit Toolkit adds dark mode to the native Monit web interface with one dependency-free userscript. It makes service status colors, tables, and logs easier to read. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
+Monit Toolkit adds dark mode to the native Monit web interface with one dependency-free userscript. It makes service status colors, tables, and logs easier to read. In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
 
 ## Installation
 
@@ -23,6 +23,7 @@ Edit the centralized `--md-*` CSS variables in the userscript manager, then save
 | `--md-surface` | Table/log surface | `#191e25` |
 | `--md-raised` | Navigation, headers and controls | `#222933` |
 | `--md-stripe` | Alternating rows | `#1d242d` |
+| `--md-row-highlight` | Focused or hovered service row | `#303d4d` |
 | `--md-border` | Dividers | `#394451` |
 | `--md-text` | Main text | `#e1e7ef` |
 | `--md-muted` | Secondary text | `#aebac9` |
@@ -47,9 +48,11 @@ The supplied Monit 6.1.0 archive matched the audited source byte-for-byte by SHA
 
 Run `node --check monit-toolkit.user.js` for syntax. With Node 24 and Chrome for Testing available, set `CHROME_PATH` to the browser executable and run `node tests/browser.mjs` from this directory. Chrome receives fixture responses over its debugging pipe. The test uses a temporary browser profile and injects the script at DOM readiness.
 
-On 2026-12-06 the syntax checks and offline suite passed in Chrome for Testing 158.0.8127.107. All seven synthetic page layouts rendered with the theme. Checks covered keyboard activation, focus, native light restoration, stored theme across navigation and a one-second fixture refresh, duplicate injection, blocked storage, a same-origin frame, MIME and origin restrictions, and preservation of native forms and links. The request trace contained only expected fixture navigation and native favicon requests. A second run using the complete embedded 6.1.0 stylesheet also passed. The userscript managers were outside these runs.
+On 2026-12-06 the v0.3.0 syntax checks and offline suite passed in Chrome for Testing 158.0.8127.107. All seven synthetic page layouts rendered with the theme. Checks covered keyboard activation, focus, native light restoration, stored theme across navigation and a one-second fixture refresh, duplicate injection, blocked storage, a same-origin frame, MIME and origin restrictions, and preservation of native forms and links. The request trace contained only expected fixture navigation and native favicon requests. A second run using the complete embedded 6.1.0 stylesheet also passed. The userscript managers were outside these runs.
 
-On 2026-12-06 the operator reported clean overall execution in Firefox with Violentmonkey 2.50.0. The operator described Firefox as current at the time of testing. The exact Firefox build and installed Monit version were not recorded.
+On 2026-12-06 the operator reported clean overall execution of v0.3.0 in Firefox with Violentmonkey 2.50.0. The operator described Firefox as current at the time of testing. The exact Firefox build and installed Monit version were not recorded.
+
+The v0.3.1 offline Chrome suite also passed across all seven layouts. It exercised pointer hover on a striped service row, keyboard focus on an unstriped row, the failure metric color, and native light-mode restoration.
 
 ### Remaining acceptance checks
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1] — 2026-12-06
+
+- Highlight the full overview row in dark mode when a service link has focus or a mouse pointer is over the row. Status text retains its native meaning and theme color.
+
 ## [0.3.0] — 2026-12-06
 
 Local development candidate for Monit 6.1.0.

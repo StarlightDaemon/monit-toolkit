@@ -149,6 +149,26 @@ try {
     assert.equal(await evaluate('document.querySelectorAll("#sentinel-monit-dark-style").length'), 1);
     if (path === '/') {
       assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#header-row"), t => getComputedStyle(t.querySelector("td")).paddingTop)'), ['6px', '6px']);
+      const metric = 'td.right.red-text';
+      const idleMetric = 'tr:has(a[href="sample-idle"]) td.right';
+      const highlight = 'rgb(48, 61, 77)';
+      const point = await evaluate(`(() => {
+        const cell = document.querySelector('td.right.red-text');
+        cell.scrollIntoView({ block: 'center' });
+        const { x, y, width, height } = cell.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      })()`);
+      await command('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      assert.equal(await style(metric, 'backgroundColor'), highlight);
+      assert.equal(await style(metric, 'color'), 'rgb(255, 148, 148)');
+      await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+      await evaluate(`document.querySelector('a[href="sample-worker"]').focus()`);
+      await key('Tab', 'Tab', 9);
+      assert.equal(await style(idleMetric, 'backgroundColor'), highlight);
+      assert.notEqual(await style(metric, 'backgroundColor'), highlight);
+      await evaluate(button + '.click()');
+      assert.notEqual(await style(idleMetric, 'backgroundColor'), highlight);
+      await evaluate(button + '.click()');
     }
     if (path === '/sample-worker') assert.equal(await style('td.red-text pre', 'color'), 'rgb(255, 148, 148)');
     if (path === '/_runtime') assert.equal(await style('td[style="color:red;"]', 'color'), 'rgb(255, 148, 148)');

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.0
+// @version      0.3.1
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      https://192.0.2.10:2812/*
 // @noframes
@@ -41,6 +41,7 @@
       --md-surface: #191e25;
       --md-raised: #222933;
       --md-stripe: #1d242d;
+      --md-row-highlight: #303d4d;
       --md-border: #394451;
       --md-text: #e1e7ef;
       --md-muted: #aebac9;
@@ -98,6 +99,9 @@
     }
     html[${ATTR}="dark"] #header-row tr:not(.stripe) td {
       background: var(--md-surface);
+    }
+    html[${ATTR}="dark"] #header-row tr:is(:hover, :focus-within) > td {
+      background: var(--md-row-highlight);
     }
     html[${ATTR}="dark"] #status-table {
       background: var(--md-surface) !important;
