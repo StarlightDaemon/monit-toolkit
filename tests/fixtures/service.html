@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+  <title>Monit: fixture-node</title>
+  <meta charset="utf-8">
+  <meta http-equiv="refresh" content="60">
+  <style>
+    body { background-color: white; color: #222; }
+    #main { overflow: auto; padding-bottom: 50px; }
+    #nav { background: #ddd; }
+    #header { background: #eff7ff; }
+    #header-row, #status-table { width: 95%; }
+    #status-table th { background: #edf5ff; }
+    #status-table th, #status-table td, #status-table tr { border: 1px solid #ccc; }
+    .stripe { background: #edf5ff; }
+    .rule { background: #ddd; }
+    .right { text-align: right; }
+    .green-text { color: lime; }
+    .red-text { color: red; }
+    .orange-text { color: #f80; }
+    .blue-text { color: blue; }
+    .gray-text { color: #999; }
+    .yellow-text { color: yellow; }
+  </style>
+</head>
+<body>
+<div id="wrap"><div id="main">
+  <table id="nav" width="100%"><tr>
+    <td><a href=".">Home</a> &gt; <a href="sample-worker">sample-worker</a></td>
+    <td style="text-align:center">Fixture dashboard</td>
+    <td><p class="right"><a href="_about">Monit 6.1.0</a></p></td>
+  </tr></table>
+  <center>
+    <h2>Process status</h2>
+    <table id="status-table">
+      <tr><th width="30%">Parameter</th><th width="70%">Value</th></tr>
+      <tr><td>Status</td><td><span class="orange-text">Changed</span> | <span class="red-text">Resource limit matched</span></td></tr>
+      <tr><td>Uptime</td><td class="gray-text">-</td></tr>
+      <tr><td>Output</td><td class="red-text"><pre>sample line one
+sample line two</pre></td></tr>
+      <tr class="rule"><td>Check service</td><td>Fixture rule</td></tr>
+    </table>
+    <table id="buttons"><tr><td><form method="POST" action="sample-worker">
+      <input type="hidden" name="securitytoken" value="fixture-only">
+      <input type="hidden" name="action" value="monitor"><input type="submit" value="Enable monitoring">
+    </form></td></tr></table>
+  </center>
+</div></div>
+<div id="footer"><a href=".">Fixture footer</a></div>
+</body>
+</html>

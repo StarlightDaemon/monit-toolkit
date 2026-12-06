@@ -1,0 +1,64 @@
+# Monit Toolkit
+
+**Version 0.3.0**
+
+Monit Toolkit adds dark mode to the native Monit web interface with one dependency-free userscript. It makes service status colors, tables, and logs easier to read. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
+
+## Installation
+
+1. In Tampermonkey or Violentmonkey, disable the previous Monit Dark Mode script if installed. The new namespace can create a second manager entry.
+2. Create a new userscript in one manager, replace the template with the entire contents of `monit-toolkit.user.js`, save it and enable it. Enable browser-level userscript execution if your manager requires it.
+3. Open the authorized dashboard at `https://192.0.2.10:2812/` and authenticate normally. Both the metadata include and runtime origin check specify this exact HTTPS host and port.
+4. Use **Dark mode** beside the version link, or at the top of About and native error pages. Tab to the button and press Space or Enter. Pressed means dark. Turning it off restores Monit's light presentation with the toggle still available.
+
+Dark is the default. Each page reads the existing origin-local preference, including on native refresh. With storage blocked, a selection lasts for the current page.
+
+## Customization
+
+Edit the centralized `--md-*` CSS variables in the userscript manager, then save and reload. The dark palette includes:
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `--md-bg` | Page background | `#111418` |
+| `--md-surface` | Table/log surface | `#191e25` |
+| `--md-raised` | Navigation, headers and controls | `#222933` |
+| `--md-stripe` | Alternating rows | `#1d242d` |
+| `--md-border` | Dividers | `#394451` |
+| `--md-text` | Main text | `#e1e7ef` |
+| `--md-muted` | Secondary text | `#aebac9` |
+| `--md-link` | Links | `#91c5ff` |
+| `--md-green`, `--md-red`, `--md-yellow` | Native semantic status hues | Green, red, yellow |
+| `--md-orange`, `--md-blue`, `--md-gray` | Other native semantic status hues | Orange, blue, gray |
+| `--md-font`, `--md-mono` | System font stacks | No remote fonts |
+| `--md-cell-y`, `--md-cell-x` | Status table cell padding | `7px`, `10px` |
+| `--md-overview-y` | Overview table vertical cell padding | `6px` |
+
+Change `DEFAULT_THEME` to `light` to make the native theme the default for new preferences. Existing stored preferences take precedence. Keep status hues distinct. The toggle's light-mode styling is separate from the dark palette.
+
+## Privacy and removal
+
+The script runs in the top-level Monit HTML document with no privileged grants. It adds a stylesheet and a button. It makes no requests and uses system fonts. Native navigation, authentication, service forms, log content and refresh metadata remain under Monit's control. The only stored value is `dark` or `light` under `sentinel01.monit-dark.theme.v1`.
+
+To uninstall, disable or remove the script in the manager and reload. To reset the preference, remove only that key from the dashboard origin's local storage.
+
+## Compatibility and validation
+
+The supplied Monit 6.1.0 archive matched the audited source byte-for-byte by SHA-256. Both historical 5.34.3 exports matched the navigation guard. The overview had three category tables and a 30-second refresh, and runtime used a status table and 1000-second refresh. The fixtures contain synthetic data. [Renderer map](docs/monit-6.1.0-rendering.md)
+
+Run `node --check monit-toolkit.user.js` for syntax. With Node 24 and Chrome for Testing available, set `CHROME_PATH` to the browser executable and run `node tests/browser.mjs` from this directory. Chrome receives fixture responses over its debugging pipe. The test uses a temporary browser profile and injects the script at DOM readiness.
+
+On 2026-12-06 the syntax checks and offline suite passed in Chrome for Testing 158.0.8127.107. All seven synthetic page layouts rendered with the theme. Checks covered keyboard activation, focus, native light restoration, stored theme across navigation and a one-second fixture refresh, duplicate injection, blocked storage, a same-origin frame, MIME and origin restrictions, and preservation of native forms and links. The request trace contained only expected fixture navigation and native favicon requests. A second run using the complete embedded 6.1.0 stylesheet also passed. The userscript managers were outside these runs.
+
+On 2026-12-06 the operator reported clean overall execution in Firefox with Violentmonkey 2.50.0. The operator described Firefox as current at the time of testing. The exact Firefox build and installed Monit version were not recorded.
+
+### Remaining acceptance checks
+
+- Record the installed Monit version and test installation independently in Tampermonkey. Check that a saved v0.2.0 light preference carries forward.
+- Check the overview, service, runtime, About and log pages at desktop and narrow widths. Inspect long values, focus visibility, status colors and button placement. A browser-generated error or authentication prompt may use the browser's own presentation.
+- Follow native links and wait for a natural refresh. Verify theme persistence and form visibility without submitting a service action. Disable and reload to check rollback.
+
+The Firefox result covers overall execution. Page-by-page visual acceptance, authentication behavior and Tampermonkey compatibility remain open. The toolkit license is undecided.
+
+The prototype documentation referenced this historical theme. [Monit theme by ManonStripes](https://gist.github.com/ManonStripes/e6c6709e5fa4a99c330371e0fdf90277)
+
+See the [changelog](CHANGELOG.md) for version history.

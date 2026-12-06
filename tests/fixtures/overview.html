@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+<head>
+  <title>Monit: fixture-node</title>
+  <meta charset="utf-8">
+  <meta http-equiv="refresh" content="60">
+  <style>
+    body { background-color: white; color: #222; }
+    #main { overflow: auto; padding-bottom: 50px; }
+    #nav { background: #ddd; }
+    #header { background: #eff7ff; }
+    #header-row, #status-table { width: 95%; }
+    #header-row td { padding: 3px 10px; }
+    #status-table th { background: #edf5ff; }
+    #status-table th, #status-table td, #status-table tr { border: 1px solid #ccc; }
+    .stripe { background: #edf5ff; }
+    .rule { background: #ddd; }
+    .right { text-align: right; }
+    .green-text { color: lime; }
+    .red-text { color: red; }
+    .orange-text { color: #f80; }
+    .blue-text { color: blue; }
+    .gray-text { color: #999; }
+    .yellow-text { color: yellow; }
+  </style>
+</head>
+<body>
+<div id="wrap"><div id="main">
+  <table id="nav" width="100%"><tr>
+    <td><a href=".">Home</a> &gt; <a href=""></a></td>
+    <td style="text-align:center">Fixture dashboard</td>
+    <td><p class="right"><a href="_about">Monit 6.1.0</a></p></td>
+  </tr></table>
+  <center>
+    <table id="header"><tr><td><h1>Monit Service Manager</h1><p>Monit is <a href="_runtime">running</a> on fixture-node</p></td></tr></table>
+    <table id="header-row">
+      <tr><th class="left first">System</th><th class="left">Status</th><th class="right column">CPU</th></tr>
+      <tr class="stripe"><td><a href="fixture-node">fixture-node</a></td><td><span class="green-text">OK</span></td><td class="right column">2.5%us</td></tr>
+    </table>
+    <table id="header-row">
+      <tr><th class="left" class="first">Process</th><th class="left">Status</th><th class="right">CPU Total</th></tr>
+      <tr class="stripe"><td><a href="sample-worker">sample-worker</a></td><td><span class="red-text">Resource limit matched</span></td><td class="right red-text">95.0%</td></tr>
+      <tr><td><a href="sample-idle">sample-idle</a></td><td><span class="blue-text">Initializing</span></td><td class="right">-</td></tr>
+    </table>
+  </center>
+</div></div>
+<div id="footer"><a href=".">Fixture footer</a></div>
+</body>
+</html>

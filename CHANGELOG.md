@@ -1,0 +1,52 @@
+# Changelog
+
+## [0.3.0] — 2026-12-06
+
+Local development candidate for Monit 6.1.0.
+
+- Adopted the Monit Toolkit name, filename and namespace. Kept the v0.2.0 theme preference key and the original palette.
+- Recognize the shared Monit shell, standalone About page and both native error templates. Skip HTML-labelled scalar responses such as the ping body.
+- Correct overview cell spacing against native ID selectors, preserve failure colors inside multiline output, and retain the runtime stop warning in dark mode.
+- Constrain wide log textareas and wrap native action buttons on narrow windows. The theme button uses the existing navigation where available and has a body fallback on standalone pages.
+- Added synthetic 6.1.0 fixtures, source notes and an offline Chrome regression suite.
+
+On 2026-12-06 the operator reported clean overall execution in Firefox with Violentmonkey 2.50.0.
+
+Earlier verification entries below describe the checks reported with each prototype.
+
+## [0.2.0] — 2026-12-06
+
+HTML-reconciled operator-test candidate.
+
+### Changed
+- Target every repeated `header-row` table using an attribute selector; add consistent row padding, subtle separators, neutral unstriped surfaces and tabular numerals.
+- Place the toggle beside the existing version link within the native right-aligned navigation paragraph; adjust that paragraph line height in both themes.
+- Document actual overview and runtime markup and unchanged refresh intervals.
+
+### Verified
+- Parsed both operator-supplied 5.34.3 HTML exports and checked selector coverage, table counts and refresh metadata.
+- JavaScript syntax and mocked-DOM regression checks passed.
+
+### Pending
+- Real browser and userscript-manager acceptance; browser navigation to the private origin was blocked in the test environment.
+- Service detail, about and log markup and visual acceptance remain unverified.
+- Exact upstream release source retrieval remains unverified, although actual overview/runtime markup is now available.
+
+## [0.1.0] — 2026-12-06
+
+Initial operator-test candidate; not a production release.
+
+### Added
+- Exact single-host HTTPS origin guard and userscript metadata.
+- Charcoal palette, differentiated native table/navigation surfaces, typography, form controls, logs and focus styling.
+- Semantic green, yellow, red, orange, blue and gray text styling.
+- Keyboard-operable, persistent dark/light toggle with native light restoration.
+- Installation, customization, rollback and operator acceptance instructions.
+
+### Verified
+- JavaScript syntax with Node.js.
+- Mocked DOM guards, toggle logic, persistence, duplicate prevention and missing-storage/navigation fallback.
+
+### Pending
+- Exact Monit 5.34.3 source and live dashboard markup inspection.
+- Real browser/extension injection, visual contrast, native control layout, automatic refresh and authentication acceptance.

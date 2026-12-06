@@ -1,0 +1,206 @@
+// Offline Chrome fixture tests. Chrome's DevTools pipe supplies every page response.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const source = await readFile(new URL('../monit-toolkit.user.js', import.meta.url), 'utf8');
+const origin = 'https://192.0.2.10:2812';
+const pref = 'sentinel01.monit-dark.theme.v1';
+const button = 'document.querySelector("#sentinel-monit-dark-toggle")';
+const pages = new Map();
+for (const [path, fixture] of Object.entries({
+  '/': 'overview', '/sample-worker': 'service', '/_runtime': 'runtime',
+  '/_about': 'about', '/_viewlog': 'log', '/missing': 'error', '/bad': 'internal-error',
+})) {
+  pages.set(path, await readFile(new URL('fixtures/' + fixture + '.html', import.meta.url), 'utf8'));
+}
+pages.set('/refresh', pages.get('/').replace('content="60"', 'content="1"'));
+pages.set('/_ping', 'pong');
+pages.set('/plain', pages.get('/'));
+pages.set('/xml', '<sample/>');
+pages.set('/frame', '<iframe src="/sample-worker"></iframe>');
+pages.set('/storage', pages.get('/'));
+const profile = await mkdtemp(join(tmpdir(), 'mt-chrome-'));
+const chrome = spawn(process.env.CHROME_PATH || 'google-chrome', [
+  '--headless', '--disable-background-networking', '--disable-component-update',
+  '--no-first-run', '--disable-default-apps', '--remote-debugging-pipe',
+  '--proxy-server=127.0.0.1:9', '--proxy-bypass-list=<-loopback>',
+  '--host-resolver-rules=MAP * ~NOTFOUND', '--user-data-dir=' + profile, 'about:blank',
+], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] });
+const exited = once(chrome, 'close');
+const pending = new Map();
+let nextId = 0;
+let sessionId;
+let buffer = '';
+const requests = [];
+const expectedDocuments = [];
+const failures = [];
+const allowedOrigins = new Set([origin, 'https://192.0.2.10:2813', 'http://192.0.2.10:2812', 'https://unrelated.invalid:2812']);
+function command(method, params = {}, session = sessionId) {
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    chrome.stdio[3].write(JSON.stringify({ id, sessionId: session, method, params }) + '\0');
+  });
+}
+async function respond(event) {
+  const { requestId, request, resourceType } = event;
+  const url = new URL(request.url);
+  const icon = url.pathname === '/favicon.ico' && resourceType === 'Other';
+  const document = pages.has(url.pathname) && resourceType === 'Document';
+  if (!allowedOrigins.has(url.origin) || request.method !== 'GET' || !(icon || document)) {
+    failures.push('Unexpected fixture request: ' + request.method + ' ' + request.url);
+    return command('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+  }
+  if (document) requests.push(request.url);
+  const type = { '/plain': 'text/plain', '/xml': 'text/xml' }[url.pathname] || 'text/html';
+  await command('Fetch.fulfillRequest', {
+    requestId, responseCode: icon ? 204 : ({ '/missing': 403, '/bad': 400 }[url.pathname] || 200),
+    responseHeaders: [{ name: 'Content-Type', value: type + '; charset=utf-8' }],
+    body: Buffer.from(icon ? '' : pages.get(url.pathname)).toString('base64'),
+  });
+}
+chrome.stdio[4].setEncoding('utf8');
+chrome.stdio[4].on('data', chunk => {
+  buffer += chunk;
+  let end;
+  while ((end = buffer.indexOf('\0')) >= 0) {
+    const message = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    const call = pending.get(message.id);
+    if (call) {
+      pending.delete(message.id);
+      if (message.error) call.reject(Error(message.error.message));
+      else call.resolve(message.result);
+    } else if (message.method === 'Fetch.requestPaused') {
+      respond(message.params).catch(error => failures.push(error.message));
+    } else if (message.method === 'Runtime.exceptionThrown') {
+      failures.push(message.params.exceptionDetails.exception?.description || 'Browser exception');
+    }
+  }
+});
+function rejectPending(error) {
+  for (const call of pending.values()) call.reject(error);
+  pending.clear();
+}
+chrome.stdio[3].on('error', rejectPending);
+chrome.stdio[4].on('error', rejectPending);
+chrome.on('close', () => rejectPending(Error('Chrome closed')));
+async function evaluate(expression) {
+  const result = await command('Runtime.evaluate', { expression, returnByValue: true });
+  if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description);
+  return result.result.value;
+}
+async function until(expression) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await evaluate(expression)) return;
+    await delay(30);
+  }
+  throw Error('Timed out waiting for ' + expression);
+}
+async function visit(path, site = origin) {
+  const url = site + path;
+  expectedDocuments.push(url);
+  await command('Page.navigate', { url });
+  await until('location.href === ' + JSON.stringify(url) + ' && window.fixtureReady');
+}
+async function key(name, code, virtualKey) {
+  const text = { Enter: '\r', Space: ' ' }[code];
+  for (const type of [text ? 'keyDown' : 'rawKeyDown', 'keyUp']) {
+    await command('Input.dispatchKeyEvent', { type, key: name, code,
+      windowsVirtualKeyCode: virtualKey, text: type === 'keyDown' ? text : undefined });
+  }
+}
+const pressed = button + '.getAttribute("aria-pressed")';
+const style = (selector, property) => evaluate('getComputedStyle(document.querySelector(' +
+  JSON.stringify(selector) + '))[' + JSON.stringify(property) + ']');
+function nativeSnapshot() {
+  const selectors = 'form, meta[http-equiv], textarea, a';
+  return Array.from(document.querySelectorAll(selectors), el => el.outerHTML).join('\n');
+}
+const timer = setTimeout(() => chrome.kill(), 45000);
+try {
+  const { targetInfos } = await command('Target.getTargets');
+  const targetId = targetInfos.find(t => t.type === 'page').targetId;
+  ({ sessionId } = await command('Target.attachToTarget', { targetId, flatten: true }));
+  await command('Page.enable');
+  await command('Runtime.enable');
+  await command('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+  await command('Page.addScriptToEvaluateOnNewDocument', { source: `
+    if (location.pathname === '/storage')
+      Object.defineProperty(window, 'localStorage', { get() { throw Error('storage blocked'); } });
+    document.addEventListener('DOMContentLoaded', () => {
+      window.nativeBefore = (${nativeSnapshot})();
+      ${source}
+      window.fixtureReady = true;
+    });` });
+  for (const path of ['/', '/sample-worker', '/_runtime', '/_about', '/_viewlog', '/missing', '/bad']) {
+    await visit(path);
+    assert.equal(await evaluate(pressed), 'true', path);
+    assert.equal(await style('body', 'backgroundColor'), 'rgb(17, 20, 24)', path);
+    assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
+    assert.equal(await evaluate(button + '.form'), null, path);
+    await evaluate(source);
+    assert.equal(await evaluate('document.querySelectorAll("#sentinel-monit-dark-toggle").length'), 1);
+    assert.equal(await evaluate('document.querySelectorAll("#sentinel-monit-dark-style").length'), 1);
+    if (path === '/') {
+      assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#header-row"), t => getComputedStyle(t.querySelector("td")).paddingTop)'), ['6px', '6px']);
+    }
+    if (path === '/sample-worker') assert.equal(await style('td.red-text pre', 'color'), 'rgb(255, 148, 148)');
+    if (path === '/_runtime') assert.equal(await style('td[style="color:red;"]', 'color'), 'rgb(255, 148, 148)');
+    if (path === '/_viewlog') {
+      await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false });
+      assert.equal(await evaluate('document.querySelector("textarea").getBoundingClientRect().right <= innerWidth'), true);
+      assert.match(await style('textarea', 'fontFamily'), /monospace/);
+      await command('Emulation.clearDeviceMetricsOverride');
+    }
+  }
+  await visit('/');
+  for (let i = 0; i < 10 && !(await evaluate('document.activeElement === ' + button)); i++)
+    await key('Tab', 'Tab', 9);
+  assert.equal(await evaluate('document.activeElement === ' + button), true);
+  assert.equal(await style('#sentinel-monit-dark-toggle', 'outlineStyle'), 'solid');
+  await key('Enter', 'Enter', 13);
+  assert.equal(await evaluate(pressed), 'false');
+  assert.equal(await style('body', 'backgroundColor'), 'rgb(255, 255, 255)');
+  await key(' ', 'Space', 32);
+  assert.equal(await evaluate(pressed), 'true');
+  await evaluate(button + '.click()');
+  assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), 'light');
+  await visit('/_about');
+  assert.equal(await evaluate(pressed), 'false');
+  await visit('/refresh');
+  const firstLoad = await evaluate('performance.timeOrigin');
+  expectedDocuments.push(origin + '/refresh');
+  await until('window.fixtureReady && performance.timeOrigin !== ' + firstLoad);
+  assert.equal(await evaluate(pressed), 'false');
+  assert.equal(requests.filter(url => url === origin + '/refresh').length, 2);
+  await visit('/storage');
+  assert.equal(await evaluate(pressed), 'true');
+  await evaluate(button + '.click()');
+  assert.equal(await evaluate(pressed), 'false');
+  for (const site of [...allowedOrigins].slice(1)) {
+    await visit('/', site);
+    assert.equal(await evaluate(button), null);
+  }
+  for (const path of ['/_ping', '/plain', '/xml', '/frame']) {
+    await visit(path);
+    assert.equal(await evaluate(button), null);
+  }
+  expectedDocuments.push(origin + '/sample-worker');
+  await until('document.querySelector("iframe").contentDocument?.querySelector("#nav")');
+  await evaluate('document.querySelector("iframe").contentWindow.eval(' + JSON.stringify(source) + ')');
+  assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("button")'), null);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(requests, expectedDocuments);
+  console.log('Passed seven themed layouts, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame, MIME and origin checks.');
+} finally {
+  clearTimeout(timer);
+  chrome.kill();
+  await exited;
+  await rm(profile, { recursive: true, force: true });
+}
