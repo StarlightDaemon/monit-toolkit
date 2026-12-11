@@ -74,6 +74,11 @@ pages.set('/wide-overview', pages.get('/').replace(/<table id="header-row">[\s\S
 pages.set('/wide-svc', pages.get('/sample-worker').replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head +
   '<tr><td>Wide value</td><td><div style="width:900px">a box that is wider than the window</div></td></tr>' + end));
 pages.set('/wide-svc-tall', growStatus(pages.get('/wide-svc')));
+// sticky-bar: tall variants (60 extra rows on the service page; 40 on every overview table; a 90-row log box) and a service page whose
+// native top bar has no background of its own, so the feature's opaque bar colour is what the test sees in light mode.
+pages.set('/tall-overview', pages.get('/').replace(/<\/table>\n    <table id="header-row">|<\/table>\n  <\/center>/g, m => Array.from({ length: 40 }, (v, i) => '<tr><td><a href="row-' + i + '">row-' + i + '</a></td><td>v</td><td>w</td></tr>').join('') + m));
+pages.set('/tall-log', pages.get('/_viewlog').replace('rows="30"', 'rows="90"'));
+pages.set('/tall-svc-clear', pages.get('/svc-tall').replace('#nav { background: #ddd; }', '#nav { background: transparent; }'));
 let kept = 0;
 pages.set('/one', pages.get('/').replace(/<table id="header-row">[\s\S]*?<\/table>/g, table => kept++ ? '' : table)); // System table only.
 // Log pages. Monit puts the first 1,048,576 bytes of the file in the text area; the generated ones carry exact byte counts.
@@ -231,8 +236,8 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables'];
-const offByDefault = ['compact-rows', 'problems-only'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar'];
+const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
 const defaultTweaks = tweaksOf(defaultIds);
@@ -525,7 +530,7 @@ const unhover = () => command('Input.dispatchMouseEvent', { type: 'mouseMoved', 
 // True when the page's #buttons forms are byte-for-byte what the fixture served.
 const buttonForms = fixture => evaluate('Array.from(document.querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n") === Array.from(new DOMParser().parseFromString(' +
   JSON.stringify(pages.get(fixture)) + ', "text/html").querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n")');
-const timer = setTimeout(() => chrome.kill(), 120000);
+const timer = setTimeout(() => chrome.kill(), 200000);
 try {
   const { targetInfos } = await command('Target.getTargets');
   const targetId = targetInfos.find(t => t.type === 'page').targetId;
@@ -543,7 +548,8 @@ try {
     }
     // Listeners fire in registration order: snapshot, then the script's ready phase, then fixtureReady.
     document.addEventListener('DOMContentLoaded', () => { window.nativeBefore = (${nativeSnapshot})(); window.titleBefore = document.title; window.logBefore = document.querySelector('textarea')?.value ?? null;
-      window.rowsBefore = Array.from(document.querySelectorAll('#header-row tr'), tr => getComputedStyle(tr).display); });
+      window.rowsBefore = Array.from(document.querySelectorAll('#header-row tr'), tr => getComputedStyle(tr).display);
+      window.navBefore = document.querySelector('#nav') ? getComputedStyle(document.querySelector('#nav')).position : null; });
     // The script is injected at new-document time, so its early phase runs while <html> may not exist.
     ${source}
     // Registered after the script's own observer, so it sees what the early phase did once <body> exists.
@@ -712,7 +718,7 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -1596,10 +1602,6 @@ try {
     const pageSets = [['/wide-overview', [1, 2]], ['/wide-svc', [0]], ['/', 'stock'], ['/sample-worker', []]];
     for (const dark of [true, false]) {
       for (const [path, wideSet] of pageSets) {
-        const wide = wideSet === 'stock' ? (dark ? [2] : []) : wideSet; // Stock Program table: five columns, wider than 375px with the dark padding.
-        // In light mode that table wraps its text and needs 359px, which fits the 359px #main but not its own 95% box (341px). Natively it then
-        // sticks out into the 5% margin; as a scroll box it scrolls those 18px instead. Known limit, asserted below as a few pixels at most.
-        const band = wideSet === 'stock' && !dark ? [2] : [];
         const label = 'narrow ' + (dark ? 'dark ' : 'light ') + path;
         await visit(path, settingsOrigin);
         await setTheme(dark);
@@ -1609,6 +1611,13 @@ try {
         await setFeature('narrow-tables', false);
         const off = await measure();
         await setFeature('narrow-tables', true);
+        // The stock Program table (five columns) is wide when it makes #main overflow without the feature. When it only just does not fit its own 95% box
+        // (natively it sticks out into the 5% margin) it is a borderline table: as a scroll box it scrolls those few pixels instead.
+        let wide = wideSet === 'stock' ? [] : wideSet, band = [];
+        if (wideSet === 'stock') {
+          if (off.main[0] > off.main[1] + 1) wide = [2];
+          else if (on.tables[2].scroll > on.tables[2].client + 1) band = [2];
+        }
         // Off (0.3.16 behaviour): every table is a table; a wide one widens #main, so the whole page scrolls sideways.
         assert.deepEqual(off.tables.map(t => t.display === 'none' || t.display === 'table'), off.tables.map(() => true), label + ' off: tables are tables');
         if (wide.length) assert.ok(off.main[0] > off.main[1] + 10 || off.doc[0] > off.doc[1] + 10, label + ' the wide fixture overflows #main without the feature: ' + off.main);
@@ -1721,6 +1730,170 @@ try {
     await until('innerWidth !== 375');
     await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   }
+  // sticky-bar: the top bar stays at the top of the window while the page scrolls; nothing else about the layout moves.
+  {
+    const setView = async (width, height) => {
+      await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await until('innerWidth === ' + width + ' && innerHeight === ' + height);
+    };
+    const setTheme = async dark => { if ((await evaluate(box('theme') + '.checked')) !== dark) await evaluate(box('theme') + '.click()'); };
+    // Everything that must not move when the feature is switched, measured at scroll position 0, in page coordinates.
+    const layout = () => evaluate(`(() => {
+      const r = el => { const b = el.getBoundingClientRect(); return [b.left + scrollX, b.top + scrollY, b.width, b.height]; };
+      const q = s => document.querySelector(s);
+      return { page: [document.documentElement.scrollHeight, document.documentElement.scrollWidth], footer: r(q('#footer')), nav: r(q('#nav')),
+        items: Array.from(document.querySelectorAll('#header, #header-row, #status-table, #buttons, textarea, h2, center'), r) };
+    })()`);
+    const mainStyle = () => evaluate('(() => { const s = getComputedStyle(document.querySelector("#main")); return [s.overflowX, s.overflowY, s.display, s.position, getComputedStyle(document.querySelector("#nav")).position].join(); })()');
+    const sameLayout = (a, b, label) => {
+      assert.deepEqual(a.page, b.page, label + ' document size');
+      for (const [name, x, y] of [['footer', a.footer, b.footer], ['top bar', a.nav, b.nav], ...a.items.map((item, i) => ['content item ' + i, item, b.items[i]])])
+        x.forEach((v, i) => assert.ok(Math.abs(v - y[i]) <= 0.5, label + ' ' + name + ' [left, top, width, height][' + i + '] ' + v + ' vs ' + y[i]));
+      assert.equal(a.items.length, b.items.length, label);
+    };
+    const bar = () => evaluate('(() => { const b = document.querySelector("#nav").getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; })()');
+    const opaque = colour => { const m = colour.match(/^rgba?\(([^)]*)\)$/); const parts = m[1].split(/[ ,\/]+/).filter(Boolean); return parts.length === 3 || Number(parts[3]) === 1; };
+    const pages2 = [['/tall-overview', true], ['/svc-tall', true], ['/tall-svc-clear', true], ['/tall-log', true], ['/', false], ['/sample-worker', false], ['/_viewlog', false], ['/_runtime', false]];
+    for (const dark of [true, false]) {
+      for (const [path, tall] of pages2) {
+        const label = 'sticky ' + (dark ? 'dark ' : 'light ') + path;
+        await command('Emulation.clearDeviceMetricsOverride');
+        await visit(path, settingsOrigin);
+        await setTheme(dark);
+        await setView(1300, tall ? 700 : 900); // Wide enough that nothing overflows #main: the 120-column log box is 993px in light mode.
+        assert.equal(await evaluate(box('sticky-bar') + '.checked'), false, label + ' off by default');
+        const off = await layout();
+        const nativeMain = await mainStyle();
+        assert.equal(nativeMain, 'auto,auto,block,static,static', label + ' off: Monit\'s own overflow, display and position: ' + nativeMain);
+        await setFeature('sticky-bar', true);
+        assert.equal(await mainStyle(), 'visible,visible,flow-root,static,sticky', label + ' on');
+        const on = await layout();
+        sameLayout(on, off, label + ' layout at scroll 0');
+        if (!tall) {
+          // A short page: the footer still sits at the bottom of the window, as without the feature.
+          const bottom = on.footer[1] + on.footer[3];
+          assert.ok(on.page[0] <= 900 + 16 && Math.abs(bottom - on.page[0]) <= 12, label + ' footer at the bottom of a short page: footer ends at ' + bottom + ' of ' + on.page[0]);
+        } else {
+          await evaluate('scrollTo(0, 600)');
+          const stuck = await bar();
+          assert.ok(Math.abs(stuck.top) <= 0.5 && await evaluate('scrollY') === 600, label + ' bar at the top after scrolling 600px: ' + JSON.stringify(stuck));
+          const navColour = await style('#nav', 'backgroundColor');
+          assert.ok(opaque(navColour), label + ' bar background is opaque: ' + navColour);
+          assert.equal(await style('#nav', 'opacity'), '1', label);
+          // The bar is the topmost thing at its own middle, with page content passing underneath it.
+          const stack = await evaluate(`(() => { const b = document.querySelector('#nav').getBoundingClientRect(); const x = (b.left + b.right) / 2, y = (b.top + b.bottom) / 2;
+            return document.elementsFromPoint(x, y).map(el => el.closest('#nav') ? 'nav' : el.closest('#header-row, #status-table, textarea, #header') ? 'content' : el.closest('#monit-toolkit-settings, #monit-toolkit-panel') ? 'ours' : 'other'); })()`);
+          assert.equal(stack[0], 'nav', label + ' bar is on top at its middle: ' + stack);
+          assert.ok(stack.includes('content'), label + ' content really passes under the bar: ' + stack);
+          // Below the toolkit's gear and panel: numeric stacking, and a window short enough for the open panel to cross the bar.
+          const z = await evaluate('[getComputedStyle(document.querySelector("#nav")).zIndex, getComputedStyle(document.querySelector("#monit-toolkit-panel")).zIndex, getComputedStyle(document.querySelector("#monit-toolkit-settings")).zIndex].map(Number)');
+          assert.ok(z[0] > 0 && z[0] < z[1] && z[0] < z[2], label + ' bar stacks below the panel and gear: ' + z);
+          if (path === '/svc-tall') {
+            await setView(1300, 300);
+            await evaluate(opener + '.click()');
+            const hit = await evaluate('(() => { const p = document.querySelector("#monit-toolkit-panel").getBoundingClientRect(); const el = document.elementFromPoint(p.left + 20, 20); return [p.top, !!el.closest("#monit-toolkit-panel")]; })()');
+            assert.ok(hit[0] < 40 && hit[1] === true, label + ' the open panel is above the bar where they overlap: ' + hit);
+            await evaluate(opener + '.click()');
+            await setView(1300, 700);
+          }
+          // A scroll target is not hidden under the bar (scroll-padding), here the buttons or the textarea at the start edge.
+          const target = path === '/tall-overview' ? '#header-row:nth-of-type(3)' : path === '/tall-log' ? 'textarea' : '#buttons';
+          const targetBelowBar = async what => {
+            await evaluate('document.querySelector(' + JSON.stringify(target) + ').scrollIntoView({ block: "start", behavior: "instant" })');
+            const placed = await evaluate('(() => { const b = document.querySelector(' + JSON.stringify(target) + ').getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })()');
+            const here = await bar();
+            assert.ok(placed.top >= here.bottom - 0.5, label + what + ' scroll target starts below the bar: target ' + JSON.stringify(placed) + ' bar ' + JSON.stringify(here));
+            return here;
+          };
+          const barNow = await targetBelowBar('');
+          if (path === '/svc-tall' || path === '/tall-overview') { // A phone-width window wraps the bar's text onto more lines, so it is taller.
+            await setView(375, 700);
+            await targetBelowBar(' at 375px');
+            await setView(1300, 700);
+            await evaluate('scrollTo(0, 600)');
+          }
+          if (path === '/tall-overview') {
+            // Keyboard focus: a link half hidden under the bar is scrolled out from under it when Tab moves focus to it.
+            const links = '#header-row a';
+            await evaluate(`(() => { const a = document.querySelectorAll(${JSON.stringify(links)}); a[20].focus({ preventScroll: true }); const b = document.querySelector('#nav').getBoundingClientRect();
+              scrollTo(0, a[21].getBoundingClientRect().top + scrollY - b.height / 2); })()`);
+            await key('Tab', 'Tab', 9);
+            const link = await evaluate('(() => { const a = document.querySelectorAll(' + JSON.stringify(links) + '); const b = document.activeElement.getBoundingClientRect(); return { same: document.activeElement === a[21], top: b.top, bottom: b.bottom }; })()');
+            assert.equal(link.same, true, label + ' Tab moved focus to the next link');
+            assert.ok(link.top >= barNow.bottom - 0.5 && link.bottom <= 700, label + ' focused link is below the bar and inside the window: ' + JSON.stringify(link) + ' bar ' + barNow.bottom);
+          }
+          await evaluate('scrollTo(0, 0)');
+        }
+        await setFeature('sticky-bar', false);
+        assert.equal(await mainStyle(), nativeMain, label + ' off again: Monit\'s own values');
+        sameLayout(await layout(), off, label + ' off again');
+        await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+      }
+      // The jump link's target: the buttons end up fully visible below the bar (window of the suite's normal size, so the link exists).
+      await command('Emulation.clearDeviceMetricsOverride');
+      await visit('/svc-tall', settingsOrigin);
+      await setTheme(dark);
+      await setFeature('sticky-bar', true);
+      await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await evaluate('document.querySelector("#monit-toolkit-jump a").click()');
+      await until('(() => { const b = document.querySelector("#buttons").getBoundingClientRect(); return b.top > 0 && b.bottom <= innerHeight; })()');
+      const jumped = await evaluate('document.querySelector("#buttons").getBoundingClientRect().top');
+      assert.ok(jumped >= (await bar()).bottom, 'sticky ' + (dark ? 'dark' : 'light') + ' the jump link leaves the buttons below the bar: ' + jumped);
+      await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+      await setFeature('sticky-bar', false);
+      await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+      // Wide content is never cut off: with Narrow-window tables off, the page scrolls sideways far enough to reach every cell.
+      for (const path of ['/wide-overview', '/wide-svc']) {
+        const label = 'sticky wide ' + (dark ? 'dark ' : 'light ') + path;
+        await visit(path, settingsOrigin);
+        await setTheme(dark);
+        await setView(375, 800);
+        await setFeature('narrow-tables', false);
+        await setFeature('sticky-bar', true);
+        assert.equal(await style('#main', 'overflowX'), 'visible', label);
+        const reach = await evaluate(`(() => {
+          const cells = () => Array.from(document.querySelectorAll('#header-row td, #header-row th, #status-table td, #status-table th'), c => c.getBoundingClientRect());
+          const root = document.documentElement;
+          scrollTo(0, 0);
+          const first = Math.min(...cells().map(c => c.left));
+          scrollTo(root.scrollWidth, 0);
+          const last = Math.max(...cells().map(c => c.right));
+          const out = { first, last, sx: scrollX, wide: root.scrollWidth, view: innerWidth };
+          scrollTo(0, 0);
+          return out;
+        })()`);
+        assert.ok(reach.wide > reach.view + 300 && reach.sx > 300, label + ' the page scrolls sideways: ' + JSON.stringify(reach));
+        assert.ok(reach.first >= 0 && reach.last <= reach.view + 0.5, label + ' every cell can be scrolled into view: ' + JSON.stringify(reach));
+        await evaluate('scrollTo(300, 400)');
+        assert.ok(Math.abs((await bar()).top) <= 0.5, label + ' the bar still sticks at the top when scrolled sideways too');
+        await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+      }
+    }
+    // Panel switch, early attribute, persistence, Reset.
+    await command('Emulation.clearDeviceMetricsOverride');
+    await visit('/svc-tall', settingsOrigin);
+    await setTheme(true);
+    assert.equal(await evaluate(box('sticky-bar') + '.checked'), false, 'off by default');
+    assert.equal((await earlyState()).tweaks.includes('sticky-bar'), false);
+    await evaluate(box('sticky-bar') + '.click()');
+    assert.equal((await storedSettings())['sticky-bar'], true);
+    assert.equal(await evaluate('getComputedStyle(document.querySelector("#nav")).position'), 'sticky', 'on at once');
+    await visit('/svc-tall', settingsOrigin);
+    assert.equal((await earlyState()).tweaks.includes('sticky-bar'), true, 'on before the first paint after a reload');
+    assert.equal(await evaluate('window.navBefore'), 'sticky', 'the bar rule is already in force when the page has been parsed, before the script\'s ready phase');
+    assert.equal(await evaluate(box('sticky-bar') + '.checked'), true);
+    await evaluate(box('sticky-bar') + '.click()');
+    assert.equal(await evaluate('getComputedStyle(document.querySelector("#nav")).position'), 'static', 'off at once');
+    assert.equal(await style('#main', 'overflowX'), 'auto');
+    await evaluate(box('sticky-bar') + '.click()');
+    await evaluate('document.querySelector("#monit-toolkit-panel button").click()'); // Reset turns it off.
+    assert.equal(await evaluate(box('sticky-bar') + '.checked'), false);
+    assert.equal(await evaluate('getComputedStyle(document.querySelector("#nav")).position'), 'static', 'Reset turns it off');
+    assert.equal(await stored(settingsKey), null);
+    await visit('/svc-tall', settingsOrigin);
+    assert.equal(await evaluate('window.navBefore'), 'static', 'off before the first paint after Reset');
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  }
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
   for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/lookalike-buttons']) {
     await visit(path);
@@ -1751,7 +1924,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

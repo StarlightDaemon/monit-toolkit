@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.17
+// @version      0.3.18
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.17';
+  const VERSION = '0.3.18';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -47,6 +47,7 @@
     { id: 'pills-light', label: 'Readable pills in light mode', hint: 'Darker status colours for pills on the light page.', on: true },
     { id: 'jump-to-actions', label: 'Jump to actions', hint: 'On long pages, a link at the top that scrolls to the action buttons.', on: true, run: () => jumpToActions() },
     { id: 'narrow-tables', label: 'Narrow-window tables', hint: 'On a narrow window, a wide table scrolls sideways on its own.', on: true },
+    { id: 'sticky-bar', label: 'Sticky top bar', hint: 'Keeps the top bar in view while scrolling.', on: false },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -247,6 +248,15 @@
     html[${TWEAK_ATTR}~="problems-only"] table#header-row:not(:has(td:nth-child(2) span:is(.red-text, .orange-text, .yellow-text, .blue-text, .gray-text))):not([${SHOW_ATTR}]) {
       display: none;
     }
+    /* sticky-bar: position: sticky needs #main not to be a scroll container, and Monit gives it overflow: auto. display: flow-root keeps
+       the block formatting context that overflow: auto made (so margins and the footer's -50px trick lay out the same) while
+       overflow: visible lets the page itself scroll, in both directions, so a wide table is never cut off. (overflow: clip cuts wide
+       content off; overflow: visible clip works but was not needed.) Light mode gets an explicit opaque bar colour, the same grey as
+       Monit's own; dark's bar is already opaque. scroll-padding-top keeps scroll targets and focused links from landing under the bar. */
+    html[${TWEAK_ATTR}~="sticky-bar"] { scroll-padding-top: 5rem; }
+    html[${TWEAK_ATTR}~="sticky-bar"] #main { display: flow-root; overflow: visible; }
+    html[${TWEAK_ATTR}~="sticky-bar"] #main table#nav { position: sticky; top: 0; z-index: 100; }
+    html[${ATTR}="light"][${TWEAK_ATTR}~="sticky-bar"] #main table#nav { background-color: #ddd; }
     @media (max-width: 48rem) {
       html[${TWEAK_ATTR}~="status-pills"] :is(#header-row, #status-table) td > span:is(.green-text, .red-text, .yellow-text, .orange-text, .blue-text, .gray-text) {
         white-space: normal;
@@ -262,6 +272,8 @@
         width: auto;
         min-width: 0;
       }
+      /* sticky-bar: the bar's text wraps in a narrow window and the bar is taller (about 100px measured in light mode at 375px). */
+      html[${TWEAK_ATTR}~="sticky-bar"] { scroll-padding-top: 7rem; }
       /* narrow-tables: a table cannot scroll itself, so it becomes a block that does (same 95% width, margins and cap as
          before) and its tbody becomes the table that is as wide as its content, at least the block. A table that fits looks
          the same; a wide one scrolls inside its own box instead of widening #main. Display only: it sits after the problems-only
