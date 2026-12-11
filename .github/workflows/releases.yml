@@ -1,0 +1,35 @@
+# Creates the pre-releases for the milestone tags listed in docs/releases/index.txt.
+# It runs tools/publish-releases.sh, which skips every release that already exists,
+# so running it again is harmless. It never creates, moves or deletes a tag.
+name: Publish milestone releases
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/releases/**
+      - tools/publish-releases.sh
+      - .github/workflows/releases.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-releases
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch the repository with its tags
+        run: |
+          git clone --quiet "https://github.com/${GITHUB_REPOSITORY}.git" repo
+          git -C repo checkout --quiet "${GITHUB_SHA}"
+      - name: Create the releases that are missing
+        working-directory: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publish-releases.sh

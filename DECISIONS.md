@@ -32,5 +32,5 @@ The script reads one legacy storage key, written by the script it replaced, so t
 
 ## D-006: Pre-releases at feature milestones (closed)
 
-Decided by the owner on 2026-12-11: every major feature jump gets a tagged pre-release, including the ones already in the history; none is a 1.0-style release. The milestones are listed in `docs/releases/index.txt`, with the notes for each beside it. Each tag sits on the commit of its version on `main`, and each release carries the userscript as it was at that tag. `tools/publish-releases.sh` creates the releases from those files.
+Decided by the owner on 2026-12-11: every major feature jump gets a tagged pre-release, including the ones already in the history; none is a 1.0-style release. The milestones are listed in `docs/releases/index.txt`, with the notes for each beside it. Each tag sits on the commit of its version on `main`, and each release carries the userscript as it was at that tag. `tools/publish-releases.sh` creates the releases from those files. The workflow `.github/workflows/releases.yml` runs that script on the hosting site whenever those files change on `main`; it only adds releases that are missing and never touches a tag. To publish a later milestone: push its tag, then add its line to the list and its notes file.
 

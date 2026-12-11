@@ -15,6 +15,7 @@ Monit Toolkit is one dependency-free browser userscript, `monit-toolkit.user.js`
 - No `Co-Authored-By` lines or other agent attribution in commits; the `commit-msg` hook enforces this. Never bypass it. A new clone needs the hook copied into `.git/hooks/`.
 - This repository is to be public (`DECISIONS.md`, D-001) and is licensed under MIT. Do not add a remote, push, tag or release without the owner's approval for that step.
 - Keep personal names, private addresses, host names, absolute local paths and private tool names out of every file and every commit message. Fixtures hold synthetic data only.
+- Releases: a milestone is a pushed tag `v<version>` on that version's commit, a line in `docs/releases/index.txt` and a notes file beside it; the workflow in `.github/workflows/` then creates the pre-release. Tags and releases need the owner's approval.
 - One small change per patch version. Each version bumps `@version` and `VERSION` in the script, adds a `CHANGELOG.md` entry and updates the feature tables in `README.md` and `docs/features.md`. Keep `README.md` short: long detail goes in `docs/` or in a folded `<details>` section. Version 1.0 is reserved for when the owner calls the toolkit finished.
 - Every feature is a switch in the `FEATURES` table that can be turned on and off without a reload, and cleans up after itself when turned off.
 - Do not run anything against a live Monit without the owner's approval for that action. Never press "Stop Monit http server" on a live dashboard.
