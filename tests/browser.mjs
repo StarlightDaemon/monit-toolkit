@@ -267,7 +267,7 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'relative-times'];
 const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
@@ -319,7 +319,7 @@ async function tweakChecks(label) {
   await until('innerWidth !== 375'); // Let the viewport settle before the next measurement.
 }
 // Status pills. Only the status spans are pills; colour classes on a cell itself are values and stay plain.
-const statusSpans = ':is(#header-row, #status-table) td > span';
+const statusSpans = ':is(#header-row, #status-table) td > span:not([data-monit-toolkit])'; // Monit's own status spans; the age spans of relative-times are ours and are not pills.
 const plainValues = 'td.right.red-text, td.red-text, td.gray-text, td.red-text pre';
 const statusColours = {
   dark: { green: 'rgb(119, 223, 155)', red: 'rgb(255, 148, 148)', yellow: 'rgb(244, 214, 117)', orange: 'rgb(255, 183, 126)', blue: 'rgb(145, 197, 255)', gray: 'rgb(174, 186, 201)' },
@@ -583,6 +583,9 @@ try {
       window.rowsBefore = Array.from(document.querySelectorAll('#header-row tr'), tr => getComputedStyle(tr).display);
       window.navBefore = document.querySelector('#nav') ? getComputedStyle(document.querySelector('#nav')).position : null;
       window.barsBefore = ['#nav', '#footer'].map(sel => document.querySelector(sel) ? getComputedStyle(document.querySelector(sel)).display : null); });
+    document.addEventListener('DOMContentLoaded', () => { // The date cells of the relative-times pages, as Monit served them.
+      window.cellsBefore = Array.from(document.querySelectorAll('td[data-case]'), td => ({ id: td.dataset.case, first: td.firstChild, text: td.firstChild?.nodeValue ?? null,
+        html: td.innerHTML, nodes: td.childNodes.length, textContent: td.textContent })); });
     // Counts the keydown listeners that are added to the document and not yet removed (wall-mode must leave none behind).
     window.keyListeners = 0;
     { const add = document.addEventListener.bind(document), remove = document.removeEventListener.bind(document);
@@ -767,7 +770,7 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'relative-times': true, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -840,8 +843,9 @@ try {
   await evaluate(box('pills-light') + '.click()');
   await evaluate(box('jump-to-actions') + '.click()');
   await evaluate(box('narrow-tables') + '.click()');
+  await evaluate(box('relative-times') + '.click()');
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
-  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false, 'confirm-actions': false, 'row-highlight': false, 'pills-light': false, 'jump-to-actions': false, 'narrow-tables': false }));
+  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false, 'confirm-actions': false, 'row-highlight': false, 'pills-light': false, 'jump-to-actions': false, 'narrow-tables': false, 'relative-times': false }));
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: null, style: true });
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
@@ -877,7 +881,7 @@ try {
   await evaluate(box('problems-only') + '.click()');
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows problems-only'); // Row highlight, Readable pills, Jump to actions and Narrow-window tables are still off from the step above.
   await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
-  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked && ' + box('confirm-actions') + '.checked && ' + box('row-highlight') + '.checked && ' + box('pills-light') + '.checked && ' + box('jump-to-actions') + '.checked && ' + box('narrow-tables') + '.checked'), true);
+  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked && ' + box('confirm-actions') + '.checked && ' + box('row-highlight') + '.checked && ' + box('pills-light') + '.checked && ' + box('jump-to-actions') + '.checked && ' + box('narrow-tables') + '.checked && ' + box('relative-times') + '.checked'), true);
   assert.equal(await evaluate(box('compact-rows') + '.checked'), false); // Reset turns the off-by-default features back off.
   assert.equal(await evaluate(box('problems-only') + '.checked'), false);
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null);
@@ -1306,7 +1310,7 @@ try {
   // Off: gone at once, remembered, and the next load never adds it. Then back on, exactly one.
   await evaluate(box('status-summary') + '.click()');
   assert.equal(await summaryNow(), null);
-  assert.equal(await evaluate('document.querySelectorAll("[data-monit-toolkit]").length'), 0);
+  assert.equal(await evaluate('document.querySelectorAll("[data-monit-toolkit]:not(.mt-ago)").length'), 0); // The age span of relative-times (on by default) is ours too, and stays.
   assert.equal((await storedSettings())['status-summary'], false);
   assert.equal(await nativeLook(), withSummary, 'Monit elements look the same without the summary');
   await visit('/', settingsOrigin);
@@ -2339,6 +2343,211 @@ try {
     }
     await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   }
+  // relative-times: "3 min ago" after a date that is the whole text of a table cell. The pages' clock and zone are the test's
+  // (clockBase, Europe/Berlin), and every date below is written from them, so the wording is the same on any machine on any day.
+  {
+    const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const local = (ms, zone = clockZone) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', weekday: 'short', year: 'numeric',
+      month: 'numeric', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(ms).map(part => [part.type, part.value]));
+    const dateText = (ms, long = false, zone = clockZone) => {
+      const p = local(ms, zone);
+      return (long ? p.weekday + ', ' : '') + p.day + ' ' + MONTH_NAMES[Number(p.month) - 1] + ' ' + p.year + ' ' + p.hour + ':' + p.minute + ':' + p.second;
+    };
+    assert.equal(dateText(clockBase - 30 * 3600000 - 192000), '10 Dec 2026 08:00:00', 'the fixture date is 30 h before the test clock');
+    assert.equal(dateText(clockBase - 30 * 3600000 - 192000, true), 'Thu, 10 Dec 2026 08:00:00');
+    const ago = seconds => clockBase - seconds * 1000;
+    // [id, cell html, expected span text or null]. Ages are from the start of the page, a second or two before the script reads the clock.
+    const cases = [];
+    const add = (id, html, expected) => cases.push([id, html, expected]);
+    for (const [name, seconds, words] of [['30s', 30, 'just now'], ['3min', 180, '3 min ago'], ['59min', 59 * 60, '59 min ago'], ['2h', 7200, '2 h ago'],
+      ['47h', 47 * 3600, '47 h ago'], ['2d', 48 * 3600, '2 days ago'], ['3d', 3 * 86400, '3 days ago']]) {
+      add('short-' + name, dateText(ago(seconds)), ' · ' + words);
+      add('long-' + name, dateText(ago(seconds), true), ' · ' + words);
+    }
+    add('future-5min', dateText(ago(-300)), null);
+    add('future-5min-long', dateText(ago(-300), true), null);
+    add('future-60s', dateText(ago(-60)), ' · just now');
+    add('future-100s', dateText(ago(-100)), null);
+    add('padded', '\n    ' + dateText(ago(180)) + '\n  ', ' · 3 min ago');
+    for (const [name, text] of [['feb31', '31 Feb 2026 08:00:00'], ['feb31-long', 'Sat, 31 Feb 2026 08:00:00'], ['weekday', 'Mon, 10 Dec 2026 08:00:00'],
+      ['month', '10 Foo 2026 08:00:00'], ['lower', '10 dec 2026 08:00:00'], ['uptime', '3d 4h 5m'], ['plus-text', '10 Dec 2026 08:00:00 UTC'],
+      ['text-before', 'since 10 Dec 2026 08:00:00'], ['hour24', '10 Dec 2026 24:00:00'], ['second60', '10 Dec 2026 08:00:60'], ['one-digit-hour', '10 Dec 2026 8:00:00'],
+      ['year', '10 Dec 1960 08:00:00'], ['two-dates', '10 Dec 2026 08:00:00 10 Dec 2026 08:00:00'], ['double-space', '10  Dec 2026 08:00:00'],
+      ['zero-day', '00 Dec 2026 08:00:00'], ['text', 'check passed'], ['empty', '']]) add('bad-' + name, text, null);
+    add('link', '<a href="x">' + dateText(ago(180)) + '</a>', null);
+    add('two-lines', dateText(ago(180)) + '<br>second line', null);
+    add('bold', '<b>' + dateText(ago(180)) + '</b>', null);
+    const overviewRows = cases.map(([id, html], i) => '<tr' + (i % 2 ? '' : ' class="stripe"') + '><td><a href="ago-' + id + '">ago-' + id + '</a></td><td><span class="green-text">OK</span></td><td>out</td><td class="right" data-case="' + id + '">' + html + '</td><td class="right">0</td></tr>').join('');
+    pages.set('/ago-overview', pages.get('/').replace(/(<tr class="stripe"><td><a href="sample-check">[\s\S]*?)(<\/table>)/, (all, head, end) => head + overviewRows + end));
+    const serviceRows = cases.map(([id, html], i) => '<tr' + (i % 2 ? '' : ' class="stripe"') + '><td>Row ' + id + '</td><td data-case="' + id + '">' + html + '</td></tr>').join('');
+    pages.set('/ago-service', pages.get('/sample-worker').replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head + serviceRows + end)
+      .replace('<table id="buttons">', '<table id="elsewhere"><tr><td data-case="elsewhere">' + dateText(ago(180), true) + '</td></tr></table><table id="buttons">'));
+    pages.set('/ago-lookalike', pages.get('/lookalike-nav').replace('</table>', '</table><table id="header-row"><tr><td data-case="lookalike">' + dateText(ago(180)) + '</td></tr></table>'));
+    const expectedOf = new Map(cases.map(([id, , expected]) => [id, expected]));
+    expectedOf.set('elsewhere', null);
+    expectedOf.set('lookalike', null);
+    // Everything the page says about its date cells: the text node as it was at DOMContentLoaded, and what is there now.
+    const readCells = () => evaluate(`Array.from(document.querySelectorAll('td[data-case]'), td => {
+      const before = window.cellsBefore.find(b => b.id === td.dataset.case), span = td.querySelector('.mt-ago');
+      return { id: td.dataset.case, spans: td.querySelectorAll('.mt-ago').length, text: span?.textContent ?? null, title: span?.title ?? null, ours: span?.hasAttribute('data-monit-toolkit') ?? null,
+        tag: span?.tagName ?? null, last: span !== null && td.lastChild === span, parent: span?.parentElement === td,
+        sameNode: td.firstChild === before.first, nodeText: td.firstChild?.nodeValue ?? null, beforeText: before.text,
+        kids: td.childNodes.length - before.nodes, htmlOk: td.innerHTML === before.html + (span?.outerHTML ?? ''), textOk: td.textContent === before.textContent + (span?.textContent ?? '') };
+    })`);
+    const checkCells = async (label, shown, expect = expectedOf) => {
+      const cells = await readCells();
+      assert.ok(cells.length >= cases.length, label + ': cells found: ' + cells.length);
+      for (const cell of cells) {
+        const wanted = shown ? expect.get(cell.id) : null;
+        const what = label + ' ' + cell.id;
+        assert.equal(cell.text, wanted, what + ': wording');
+        assert.equal(cell.spans, wanted === null ? 0 : 1, what + ': exactly one span, or none');
+        assert.equal(cell.sameNode, true, what + ': Monit\'s first node is the same node');
+        assert.equal(cell.nodeText, cell.beforeText, what + ': its text is byte for byte unchanged');
+        assert.equal(cell.kids, wanted === null ? 0 : 1, what + ': one child node added, or none');
+        assert.equal(cell.htmlOk, true, what + ': the cell is Monit\'s markup plus our span');
+        assert.equal(cell.textOk, true, what + ': the cell text minus our span is Monit\'s');
+        if (wanted !== null) {
+          const original = cases.find(([id]) => id === cell.id)[1].trim();
+          assert.deepEqual([cell.title, cell.ours, cell.tag, cell.last, cell.parent], [original, true, 'SPAN', true, true], what + ': title, marks and place');
+        }
+      }
+      return cells;
+    };
+    const settled = async () => { await until('document.readyState === "complete"'); await delay(200); }; // Past the load event and the ready phase.
+    const countSpans = () => evaluate('document.querySelectorAll(".mt-ago").length');
+    const zoneNow = async zone => { await command('Emulation.setTimezoneOverride', { timezoneId: zone }); };
+
+    await command('Emulation.clearDeviceMetricsOverride');
+    await visit('/', settingsOrigin);
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+    // The stock overview: Monit's short form in the right-aligned "Last started" cell of the Program table, 30 h before the test clock.
+    await visit('/', settingsOrigin);
+    assert.equal(await evaluate(box('relative-times') + '.checked'), true, 'on by default');
+    assert.equal((await earlyState()).tweaks.includes('relative-times'), true);
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".mt-ago"), s => [s.textContent, s.title, s.parentElement.className, s.parentElement.tagName, s.parentElement.closest("tr").querySelector("a").textContent])'),
+      [[' · 30 h ago', '10 Dec 2026 08:00:00', 'right', 'TD', 'sample-check']], 'the fixture cell');
+    // Other features read status cells, not date cells: title, summary and the problems bar do not move when the switch changes.
+    const others = () => evaluate('[document.title, document.querySelector("#monit-toolkit-summary").textContent, document.querySelector("#monit-toolkit-problems")?.textContent ?? null, Array.from(document.querySelectorAll("#header-row tr"), tr => getComputedStyle(tr).display).join()].join("|")');
+    await setFeature('problems-only', true);
+    const withAgo = await others();
+    await setFeature('relative-times', false);
+    assert.equal(await countSpans(), 0);
+    assert.equal(await others(), withAgo, 'tab title, summary, problems bar and hidden rows do not depend on the age spans');
+    await setFeature('relative-times', true);
+    assert.equal(await countSpans(), 1);
+    assert.equal(await others(), withAgo);
+    await setFeature('problems-only', false);
+
+    // Every date form, age and failure, in one overview and one service page, in dark and light.
+    for (const path of ['/ago-overview', '/ago-service']) {
+      await visit(path, settingsOrigin);
+      await settled();
+      assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path + ': native markup as served');
+      await checkCells(path, true);
+      assert.equal(await evaluate('document.querySelectorAll("#header-row td[data-case] > .mt-ago, #status-table td[data-case] > .mt-ago").length'), [...expectedOf.values()].filter(v => v !== null).length, path + ': one span per readable date');
+      const everySpan = [...expectedOf.values()].filter(v => v !== null).length + (path === '/ago-overview' ? 1 : 0); // The overview also has the stock Program row.
+      assert.equal(await countSpans(), everySpan, path + ': no span anywhere else');
+      await evaluate(source); // A second injection adds nothing.
+      assert.equal(await countSpans(), everySpan, path + ': still one per cell');
+      if (path === '/ago-service') assert.equal(await evaluate('document.querySelector("#elsewhere .mt-ago")'), null, 'a date in some other table is left alone');
+      // Muted, regular, on one line; readable on its row in both themes.
+      for (const dark of [true, false]) {
+        if ((await evaluate(box('theme') + '.checked')) !== dark) await evaluate(box('theme') + '.click()');
+        const looks = await evaluate(`Array.from(document.querySelectorAll('.mt-ago'), s => {
+          const cs = getComputedStyle(s), cell = getComputedStyle(s.parentElement); let bg = 'rgba(0, 0, 0, 0)';
+          for (let e = s.parentElement; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (!/, 0\\)$/.test(c) && c !== 'transparent') { bg = c; break; } }
+          return { color: cs.color, cellColor: cell.color, weight: cs.fontWeight, wrap: cs.whiteSpace, display: cs.display, size: cs.fontSize, cellSize: cell.fontSize, bg, style: cs.fontStyle };
+        })`);
+        assert.ok(looks.length >= 10, path + ': spans to look at');
+        for (const look of looks) {
+          const label = path + (dark ? ' dark' : ' light');
+          assert.notEqual(look.color, look.cellColor, label + ': muted, not the cell\'s own colour');
+          assert.equal(look.weight, '400', label + ' not bold');
+          assert.equal(look.wrap, 'nowrap', label);
+          assert.equal(look.display, 'inline', label);
+          assert.equal(look.style, 'normal', label);
+          assert.equal(look.size, look.cellSize, label + ': same size as the cell');
+          assert.ok(contrast(look.color, look.bg) >= 4.5, label + ': readable on ' + look.bg + ': ' + contrast(look.color, look.bg));
+        }
+      }
+      if ((await evaluate(box('theme') + '.checked')) !== true) await evaluate(box('theme') + '.click()');
+      // Wall mode: the span scales with the table.
+      if (path === '/ago-overview') {
+        const spanSize = () => evaluate('parseFloat(getComputedStyle(document.querySelector(".mt-ago")).fontSize)');
+        const normal = await spanSize();
+        await setFeature('wall-mode', true);
+        const big = await spanSize();
+        assert.ok(big >= normal * 1.25, 'wall mode: the span scales with the table: ' + normal + ' -> ' + big);
+        assert.equal(await evaluate('getComputedStyle(document.querySelector(".mt-ago")).fontSize === getComputedStyle(document.querySelector(".mt-ago").parentElement).fontSize'), true);
+        await setFeature('wall-mode', false);
+      }
+      // Switched off: every span goes at once and Monit's cells are exactly as served; stored; stays off after a reload; back on; Reset.
+      await setFeature('relative-times', false);
+      assert.equal(await countSpans(), 0, path + ': every span removed at once');
+      await checkCells(path + ' off', false);
+      assert.equal((await storedSettings())['relative-times'], false);
+      await visit(path, settingsOrigin);
+      await settled();
+      assert.equal((await earlyState()).tweaks.includes('relative-times'), false, path + ': off before the first paint');
+      assert.equal(await evaluate(box('relative-times') + '.checked'), false);
+      assert.equal(await countSpans(), 0, path + ': off after a reload');
+      await checkCells(path + ' off after reload', false);
+      await setFeature('relative-times', true);
+      await checkCells(path + ' back on', true);
+      await setFeature('relative-times', false);
+      await evaluate('document.querySelector("#monit-toolkit-panel button").click()'); // Reset: on again, nothing stored.
+      assert.equal(await evaluate(box('relative-times') + '.checked'), true);
+      assert.equal(await stored(settingsKey), null);
+      await checkCells(path + ' after Reset', true);
+    }
+
+    // The fields are local time: in another time zone the same text means another instant. Clock and zone are the test's.
+    // New York is UTC-5, six hours behind Berlin. With the clock as it is, a date written in Berlin's reading is six hours ahead there.
+    await zoneNow('America/New_York');
+    await visit('/ago-overview', settingsOrigin);
+    await settled();
+    assert.equal(await evaluate('Intl.DateTimeFormat().resolvedOptions().timeZone'), 'America/New_York');
+    const inNewYork = new Map(expectedOf);
+    for (const [id] of cases) { // 30 s to 2 h are now hours ahead (nothing); the older ones are six hours younger.
+      if (['30s', '3min', '59min', '2h'].some(name => id.endsWith(name)) || id.startsWith('future') || id === 'padded') inNewYork.set(id, null);
+    }
+    inNewYork.set('short-47h', ' · 41 h ago'); inNewYork.set('long-47h', ' · 41 h ago');
+    inNewYork.set('short-2d', ' · 42 h ago'); inNewYork.set('long-2d', ' · 42 h ago');
+    inNewYork.set('short-3d', ' · 2 days ago'); inNewYork.set('long-3d', ' · 2 days ago');
+    await checkCells('New York, clock as is', true, inNewYork);
+    // Move the clock on by the six hours: the text reads the same as in Berlin, so the wording is the same as in Berlin. Ages are
+    // computed when the feature starts, so switch it off and on.
+    await evaluate('window.clockSkew += 6 * 3600000');
+    await setFeature('relative-times', false);
+    await setFeature('relative-times', true);
+    await checkCells('New York, clock shifted to match', true);
+    await zoneNow(clockZone);
+    await visit('/', settingsOrigin);
+    assert.equal(await evaluate('Intl.DateTimeFormat().resolvedOptions().timeZone'), clockZone);
+
+    // The ages are not updated by a timer: a minute later (the clock moved on) the same words are there. And no timer is set.
+    await visit('/ago-overview', settingsOrigin);
+    await settled();
+    const words = () => evaluate('Array.from(document.querySelectorAll(".mt-ago"), s => s.textContent).join("|")');
+    const wordsNow = await words();
+    await evaluate('window.clockSkew += 7200000');
+    await delay(1300);
+    assert.equal(await words(), wordsNow, 'ages are computed once, at start');
+    assert.equal(await evaluate('window.intervals.size'), 0);
+
+    // Pages that are not Monit's data tables are untouched: About, errors, a lookalike with a #header-row.
+    for (const path of ['/_about', '/missing', '/bad', '/ago-lookalike']) {
+      await visit(path, settingsOrigin);
+      await settled();
+      assert.equal(await countSpans(), 0, path + ': no age');
+      if (path === '/ago-lookalike') {
+        assert.equal(await bare(), true, path + ': nothing of ours');
+        assert.equal(await evaluate('document.querySelector("td[data-case]").innerHTML === window.cellsBefore[0].html'), true);
+      }
+    }
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  }
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
   for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/lookalike-buttons']) {
     await visit(path);
@@ -2369,7 +2578,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset), plus relative times (on by default; on the controlled clock and zone: both date forms at 30 s, 3 min, 59 min, 2 h, 47 h, 48 h and 3 days read just now, N min ago, N h ago and N days ago; 60 s ahead reads just now, 100 s and 5 min ahead get nothing; an impossible date, a wrong weekday, a wrong month name, an uptime, a date with other text, a link or a second line, hour 24, second 60, a one-digit hour and a year out of range get nothing; every date cell keeps Monit\'s own text node, its markup and its text, with one span of ours added after it carrying the original text as its title; none in other tables, About, error or lookalike pages; muted, regular weight, one line, readable in dark and light, scaled in wall mode; tab title, summary and problems bar unaffected; off at once, after a reload, back on, Reset, a second injection; a New York clock reads the same text as local time and agrees with Berlin when the clock is moved on by six hours; ages are not updated by a timer).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

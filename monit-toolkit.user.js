@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.20
+// @version      0.3.21
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.20';
+  const VERSION = '0.3.21';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -54,6 +54,7 @@
     { id: 'sticky-bar', label: 'Sticky top bar', hint: 'Keeps the top bar in view while scrolling.', on: false },
     { id: 'wall-mode', label: 'Wall display mode', hint: 'On the overview, hides the bars and enlarges the text. Escape leaves it.', on: false, run: ctx => wallMode(ctx) },
     { id: 'refresh-countdown', label: 'Refresh countdown', hint: 'Shows when the page was loaded and when it will next reload.', on: false, run: () => refreshCountdown() },
+    { id: 'relative-times', label: 'Relative times', hint: 'Adds "3 min ago" after dates. Assumes this browser and the Monit host share a time zone.', on: true, run: () => relativeTimes() },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -523,6 +524,10 @@
       border-color: var(--md-border);
       font-family: var(--md-font);
     }
+    /* relative-times: the age after a date, in a span of ours inside the date's cell. Muted, regular weight, on one line. It inherits
+       the cell's size, so it scales with the table (wall mode). */
+    .mt-ago { color: #4b5867; font-weight: 400; white-space: nowrap; }
+    html[${ATTR}="dark"] .mt-ago { color: var(--md-muted); }
     @media print { #${SETTINGS_ID}, #${PANEL_ID}, #${JUMP_ID}, #${WALL_NOTE_ID}, #${REFRESH_ID} { display: none !important; } }
   `;
 
@@ -810,6 +815,50 @@
       clearInterval(timer);
       label?.remove();
     };
+  };
+
+  // relative-times: after a date in a table cell, a span of ours with its age ("3 min ago"). Only the data tables, only a cell whose whole
+  // trimmed text is exactly one of Monit's two date forms ("10 Dec 2026 08:00:00" or "Thu, 10 Dec 2026 08:00:00", English names, 24-hour,
+  // the Monit host's local time with no zone) and which holds no element; anything else is left alone. The fields are read as local time
+  // in this browser's zone, which is right only if the Monit host is in the same zone. Ages are computed once, at start. A date that does
+  // not parse, or lies more than 90 seconds ahead (clocks or zones disagree), gets nothing: a wrong age is worse than none.
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const DATE_FORM = new RegExp('^(?:(' + WEEKDAYS.join('|') + '), )?(\\d{1,2}) (' + MONTHS.join('|') + ') (\\d{4}) (\\d{2}):(\\d{2}):(\\d{2})$');
+  const parseDate = text => {
+    const found = DATE_FORM.exec(text);
+    if (!found) return null;
+    const [day, year, hour, minute, second] = [found[2], found[4], found[5], found[6], found[7]].map(Number);
+    const month = MONTHS.indexOf(found[3]);
+    if (year < 1970 || year > 2100) return null;
+    const date = new Date(year, month, day, hour, minute, second);
+    // The fields must come back unchanged: that rejects 31 Feb, hour 24, second 60 and a time that does not exist in this zone.
+    if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day ||
+        date.getHours() !== hour || date.getMinutes() !== minute || date.getSeconds() !== second) return null;
+    if (found[1] && WEEKDAYS[date.getDay()] !== found[1]) return null;
+    return date.getTime();
+  };
+  const ageText = ms => { // ms: how long ago. Null when the date is more than 90 seconds in the future.
+    if (ms < -90000) return null;
+    if (ms < 60000) return 'just now';
+    if (ms < 3600000) return Math.floor(ms / 60000) + ' min ago';
+    if (ms < 172800000) return Math.floor(ms / 3600000) + ' h ago';
+    return Math.floor(ms / 86400000) + ' days ago';
+  };
+  const relativeTimes = () => {
+    const now = Date.now();
+    const added = [];
+    for (const cell of document.querySelectorAll('#header-row td, #status-table td')) {
+      if (cell.children.length) continue;
+      const text = cell.textContent.trim();
+      const then = parseDate(text);
+      const age = then === null ? null : ageText(now - then);
+      if (age === null) continue;
+      const span = own('span', { className: 'mt-ago', title: text, textContent: ' \u00b7 ' + age });
+      cell.append(span);
+      added.push(span);
+    }
+    return () => { for (const span of added) span.remove(); };
   };
 
   // Idempotent. Appends to <html>: <head> may not exist yet.
