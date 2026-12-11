@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.18
+// @version      0.3.19
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,18 +19,20 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.18';
+  const VERSION = '0.3.19';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
   const SUMMARY_ID = 'monit-toolkit-summary';
   const LOG_NOTICE_ID = 'monit-toolkit-log-notice';
   const JUMP_ID = 'monit-toolkit-jump';
+  const WALL_NOTE_ID = 'monit-toolkit-wall-note';
+  const WALL_NOTE_MS = 4000;
   const PROBLEMS_ID = 'monit-toolkit-problems';
   const SHOW_ATTR = 'data-monit-toolkit-show'; // problems-only: marks a pending row or a table that must stay visible.
   const LOG_NOTICE_BYTES = 1040000; // Monit puts only the first 1,048,576 bytes of the log file on the page.
   // Every switchable feature. `on` is the default; the settings panel overrides it per address.
-  // A feature that runs script has `run({ nav })`, which returns its cleanup function. It starts in the ready phase
+  // A feature that runs script has `run({ nav, switchFeature, loaded })` (loaded: the page is just loading, not a switch pressed in the panel), which returns its cleanup function. It starts in the ready phase
   // on a recognised page when the feature is on, and its cleanup runs when the feature is switched off.
   const FEATURES = [
     { id: 'hide-promo', label: 'Hide M/Monit promotion', hint: 'Blanks the centre of the top bar.', on: true },
@@ -48,6 +50,7 @@
     { id: 'jump-to-actions', label: 'Jump to actions', hint: 'On long pages, a link at the top that scrolls to the action buttons.', on: true, run: () => jumpToActions() },
     { id: 'narrow-tables', label: 'Narrow-window tables', hint: 'On a narrow window, a wide table scrolls sideways on its own.', on: true },
     { id: 'sticky-bar', label: 'Sticky top bar', hint: 'Keeps the top bar in view while scrolling.', on: false },
+    { id: 'wall-mode', label: 'Wall display mode', hint: 'On the overview, hides the bars and enlarges the text. Escape leaves it.', on: false, run: ctx => wallMode(ctx) },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -257,6 +260,12 @@
     html[${TWEAK_ATTR}~="sticky-bar"] #main { display: flow-root; overflow: visible; }
     html[${TWEAK_ATTR}~="sticky-bar"] #main table#nav { position: sticky; top: 0; z-index: 100; }
     html[${ATTR}="light"][${TWEAK_ATTR}~="sticky-bar"] #main table#nav { background-color: #ddd; }
+    /* wall-mode: the overview only (:has), so every other page keeps its top bar and footer. All of it is CSS, so it is in force before
+       the first paint at each reload. The banner stays; the data tables, the summary line and the problems bar are 1.5 times as large. */
+    html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) :is(#nav, #footer) { display: none; }
+    html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) table#header-row { font-size: 1.5em; }
+    html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) :is(#${SUMMARY_ID}, #${PROBLEMS_ID}) { font-size: 20px; }
+    html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) #${PROBLEMS_ID} button { font-size: 18px; }
     @media (max-width: 48rem) {
       html[${TWEAK_ATTR}~="status-pills"] :is(#header-row, #status-table) td > span:is(.green-text, .red-text, .yellow-text, .orange-text, .blue-text, .gray-text) {
         white-space: normal;
@@ -459,7 +468,31 @@
     }
     #${JUMP_ID} a { color: #0b4a99; }
     html[${ATTR}="dark"] #${JUMP_ID} { font-family: var(--md-font); }
-    @media print { #${SETTINGS_ID}, #${PANEL_ID}, #${JUMP_ID} { display: none !important; } }
+    /* wall-mode: the short notice after the switch is turned on from the panel. */
+    #${WALL_NOTE_ID} {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2147483000;
+      box-sizing: border-box;
+      max-width: calc(100vw - 24px);
+      padding: 8px 16px;
+      border: 1px solid #68788a;
+      border-radius: 8px;
+      background: #fff;
+      color: #243142;
+      font: 600 16px/1.4 system-ui, sans-serif;
+      text-align: center;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
+    }
+    html[${ATTR}="dark"] #${WALL_NOTE_ID} {
+      background: var(--md-surface);
+      color: var(--md-text);
+      border-color: var(--md-border);
+      font-family: var(--md-font);
+    }
+    @media print { #${SETTINGS_ID}, #${PANEL_ID}, #${JUMP_ID}, #${WALL_NOTE_ID} { display: none !important; } }
   `;
 
   const valid = value => value === 'light' || value === 'dark';
@@ -668,6 +701,35 @@
     return () => line.remove();
   };
 
+  // wall-mode: the hiding and enlarging are CSS (see the rules above). The script gives the way out: on the overview only, Escape
+  // switches the feature off through switchFeature. Not while the settings panel is open (Escape then only closes it: this listener
+  // is in the capture phase, so it sees the panel still open before the panel's own listener closes it), and not for keys typed in a
+  // field. When the switch has just been turned on from the panel (not on a load), a notice of ours says so for a few seconds.
+  const wallMode = ({ switchFeature, loaded }) => {
+    if (!document.querySelector('#main table#header-row')) return () => {};
+    const onKey = event => {
+      const panel = document.getElementById(PANEL_ID);
+      if (event.key !== 'Escape' || (panel && !panel.hidden)) return;
+      const target = event.target;
+      if (target instanceof Element && (target.closest('input, textarea, select') || target.isContentEditable)) return;
+      switchFeature('wall-mode', false);
+    };
+    document.addEventListener('keydown', onKey, true);
+    let note = null;
+    let timer = 0;
+    if (!loaded) {
+      note = own('div', { id: WALL_NOTE_ID, textContent: 'Wall display mode. Press Escape to leave.' });
+      note.setAttribute('role', 'status');
+      document.body.append(note);
+      timer = setTimeout(() => { note.remove(); note = null; }, WALL_NOTE_MS);
+    }
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      clearTimeout(timer);
+      note?.remove();
+    };
+  };
+
   // Idempotent. Appends to <html>: <head> may not exist yet.
   const install = () => {
     const root = document.documentElement;
@@ -811,10 +873,11 @@
     apply();
     // Script features: start each enabled one now; applyTweaks keeps them in step with the switches from here on.
     const running = new Map(); // Feature id -> its cleanup function.
+    let loaded = true; // True for the first reconcile below, which starts the features the page loads with.
     reconcile = () => {
       for (const f of FEATURES) {
         if (!f.run) continue;
-        if (settings[f.id] && !running.has(f.id)) running.set(f.id, f.run({ nav, switchFeature }) || (() => {}));
+        if (settings[f.id] && !running.has(f.id)) running.set(f.id, f.run({ nav, switchFeature, loaded }) || (() => {}));
         else if (!settings[f.id] && running.has(f.id)) {
           running.get(f.id)();
           running.delete(f.id);
@@ -822,6 +885,7 @@
       }
     };
     reconcile();
+    loaded = false;
     // Marks this address as known for the next load. Also carries a legacy choice forward.
     try { if (!valid(localStorage.getItem(KEY))) localStorage.setItem(KEY, theme); } catch { /* No storage. */ }
   };

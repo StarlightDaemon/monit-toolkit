@@ -236,8 +236,8 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar'];
-const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode'];
+const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
 const defaultTweaks = tweaksOf(defaultIds);
@@ -549,7 +549,13 @@ try {
     // Listeners fire in registration order: snapshot, then the script's ready phase, then fixtureReady.
     document.addEventListener('DOMContentLoaded', () => { window.nativeBefore = (${nativeSnapshot})(); window.titleBefore = document.title; window.logBefore = document.querySelector('textarea')?.value ?? null;
       window.rowsBefore = Array.from(document.querySelectorAll('#header-row tr'), tr => getComputedStyle(tr).display);
-      window.navBefore = document.querySelector('#nav') ? getComputedStyle(document.querySelector('#nav')).position : null; });
+      window.navBefore = document.querySelector('#nav') ? getComputedStyle(document.querySelector('#nav')).position : null;
+      window.barsBefore = ['#nav', '#footer'].map(sel => document.querySelector(sel) ? getComputedStyle(document.querySelector(sel)).display : null); });
+    // Counts the keydown listeners that are added to the document and not yet removed (wall-mode must leave none behind).
+    window.keyListeners = 0;
+    { const add = document.addEventListener.bind(document), remove = document.removeEventListener.bind(document);
+      document.addEventListener = (type, ...rest) => { if (type === 'keydown') window.keyListeners++; return add(type, ...rest); };
+      document.removeEventListener = (type, ...rest) => { if (type === 'keydown') window.keyListeners--; return remove(type, ...rest); }; }
     // The script is injected at new-document time, so its early phase runs while <html> may not exist.
     ${source}
     // Registered after the script's own observer, so it sees what the early phase did once <body> exists.
@@ -718,7 +724,7 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -1894,6 +1900,191 @@ try {
     assert.equal(await evaluate('window.navBefore'), 'static', 'off before the first paint after Reset');
     await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   }
+  // wall-mode: on the overview the bars go and the text grows; Escape leaves it; every other page is left alone.
+  {
+    const noteSel = '#monit-toolkit-wall-note';
+    const setView = async (width, height) => {
+      await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await until('innerWidth === ' + width + ' && innerHeight === ' + height);
+    };
+    const setTheme = async dark => { if ((await evaluate(box('theme') + '.checked')) !== dark) await evaluate(box('theme') + '.click()'); };
+    const shown = selector => evaluate('(() => { const e = document.querySelector(' + JSON.stringify(selector) + '); return e ? getComputedStyle(e).display : null; })()');
+    const size = selector => evaluate('parseFloat(getComputedStyle(document.querySelector(' + JSON.stringify(selector) + ')).fontSize)');
+    const sizes = async () => ({ td: await size('#header-row td'), th: await size('#header-row th'), summary: await size('#monit-toolkit-summary'),
+      bar: await size('#monit-toolkit-problems'), barButton: await size('#monit-toolkit-problems button') });
+    const bars = async () => [await shown('#nav'), await shown('#footer')];
+    const note = () => evaluate('(() => { const n = document.querySelector("#monit-toolkit-wall-note"); return n ? { text: n.textContent, role: n.getAttribute("role"), ours: n.hasAttribute("data-monit-toolkit"), count: document.querySelectorAll("#monit-toolkit-wall-note").length } : null; })()');
+    const keyListeners = () => evaluate('window.keyListeners');
+    const isOn = () => evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').split(" ").includes("wall-mode")');
+    const noteText = 'Wall display mode. Press Escape to leave.';
+    for (const dark of [true, false]) {
+      const label = 'wall ' + (dark ? 'dark' : 'light');
+      await command('Emulation.clearDeviceMetricsOverride');
+      await visit('/', settingsOrigin);
+      await setTheme(dark);
+      await setView(1400, 900);
+      assert.equal(await evaluate(box('wall-mode') + '.checked'), false, label + ' off by default');
+      await setFeature('problems-only', true); // So there is a problems bar to measure.
+      const base = await sizes();
+      assert.deepEqual(await bars(), ['table', 'block'], label + ' bars as Monit drew them');
+      const bannerBefore = await shown('#header');
+      const titleBefore = await evaluate('document.title');
+      const summaryBefore = await evaluate('document.querySelector("#monit-toolkit-summary").textContent');
+      const rowsBefore = await evaluate('Array.from(document.querySelectorAll("#header-row tr"), tr => getComputedStyle(tr).display).join()');
+      const listenersBefore = await keyListeners();
+      assert.equal(await note(), null, label + ' no notice before');
+      // Switched on from the panel: the bars go at once, the text grows, the notice appears.
+      await setFeature('wall-mode', true);
+      assert.equal(await isOn(), true);
+      assert.deepEqual(await bars(), ['none', 'none'], label + ' top bar and footer are not displayed');
+      assert.equal(await shown('#header'), bannerBefore, label + ' the banner stays');
+      const big = await sizes();
+      for (const k of Object.keys(base)) assert.ok(big[k] >= base[k] * 1.25, label + ' ' + k + ' text is at least 1.25 times as large: ' + base[k] + ' -> ' + big[k]);
+      assert.deepEqual(await note(), { text: noteText, role: 'status', ours: true, count: 1 }, label + ' notice');
+      assert.equal(await keyListeners(), listenersBefore + 1, label + ' one keydown listener added');
+      assert.equal(await evaluate('document.title'), titleBefore, label + ' tab title unchanged');
+      assert.equal(await evaluate('document.querySelector("#monit-toolkit-summary").textContent'), summaryBefore, label + ' summary text unchanged');
+      assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems").textContent'), 'Showing 2 of 4 services' + 'Show all', label + ' problems bar text unchanged');
+      assert.equal(await evaluate('Array.from(document.querySelectorAll("#header-row tr"), tr => getComputedStyle(tr).display).join()'), rowsBefore, label + ' problems-only hides the same rows and tables');
+      assert.equal(rowsBefore.includes('none'), true, label + ' (problems-only does hide something)');
+      // The gear stays: displayed, inside the window, opens the panel with a real click; the panel's Dark mode box still switches the theme.
+      const gear = await evaluate('(() => { const g = document.querySelector("#monit-toolkit-settings"), r = g.getBoundingClientRect(), s = getComputedStyle(g); return { display: s.display, visibility: s.visibility, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.width > 16 }; })()');
+      assert.deepEqual(gear, { display: 'flex', visibility: 'visible', inside: true }, label + ' gear');
+      await click('#monit-toolkit-settings');
+      assert.equal(await panelOpen(), true, label + ' the gear opens the panel');
+      assert.equal(await evaluate('(() => { const r = document.querySelector("#monit-toolkit-panel").getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()'), true, label + ' panel inside the window');
+      await evaluate(box('theme') + '.click()');
+      assert.equal(await evaluate('document.documentElement.getAttribute("data-monit-toolkit-theme")'), dark ? 'light' : 'dark', label + ' the panel switches the theme');
+      assert.deepEqual(await bars(), ['none', 'none'], label + ' still hidden in the other theme');
+      await evaluate(box('theme') + '.click()');
+      assert.equal(await evaluate('document.documentElement.getAttribute("data-monit-toolkit-theme")'), dark ? 'dark' : 'light');
+      // Escape with the panel open only closes the panel (focus is in a panel checkbox here: an input).
+      await key('Escape', 'Escape', 27);
+      assert.equal(await panelClosed(), true, label + ' Escape closes the panel');
+      assert.equal(await isOn(), true, label + ' ... and does not leave wall mode');
+      assert.equal((await storedSettings())['wall-mode'], true);
+      assert.deepEqual(await bars(), ['none', 'none']);
+      // The same with the focus on a button inside the open panel (not a field): the key is not swallowed by the "field" rule.
+      await click('#monit-toolkit-settings');
+      assert.equal(await panelOpen(), true);
+      await evaluate('document.querySelector("#monit-toolkit-panel button").focus()');
+      await key('Escape', 'Escape', 27);
+      assert.equal(await panelClosed(), true, label + ' Escape on a panel button closes the panel');
+      assert.equal(await isOn(), true, label + ' ... and does not leave wall mode');
+      // Keys typed in a field are ignored, with the panel closed.
+      await evaluate(`(() => { for (const tag of ['input', 'textarea', 'select']) { const el = document.createElement(tag); el.id = 'wall-probe-' + tag; document.body.append(el); } })()`);
+      for (const tag of ['input', 'textarea', 'select']) {
+        await evaluate('document.querySelector("#wall-probe-' + tag + '").focus()');
+        await key('Escape', 'Escape', 27);
+        assert.equal(await isOn(), true, label + ' Escape typed in a ' + tag + ' is ignored');
+      }
+      await evaluate('document.querySelectorAll("[id^=wall-probe-]").forEach(el => el.remove()); document.activeElement.blur()');
+      // Escape with the panel closed leaves wall mode: stored, box unchecked, bars back, notice and listener gone.
+      await key('Escape', 'Escape', 27);
+      assert.equal(await isOn(), false, label + ' Escape leaves wall mode');
+      assert.equal((await storedSettings())['wall-mode'], false);
+      assert.equal(await evaluate(box('wall-mode') + '.checked'), false, label + ' box unchecked');
+      assert.deepEqual(await bars(), ['table', 'block'], label + ' bars back at once');
+      assert.equal(await note(), null, label + ' notice removed');
+      assert.equal(await keyListeners(), listenersBefore, label + ' keydown listener removed');
+      const small = await sizes();
+      assert.deepEqual(small, base, label + ' text back to its normal size');
+      await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+    }
+    // The notice goes by itself after about four seconds, and cleanup by the switch (not Escape) leaves nothing behind.
+    await command('Emulation.clearDeviceMetricsOverride');
+    await visit('/', settingsOrigin);
+    await setTheme(true);
+    const before = await keyListeners();
+    const t0 = Date.now();
+    await evaluate(box('wall-mode') + '.click()');
+    assert.notEqual(await note(), null);
+    await delay(2500);
+    assert.notEqual(await note(), null, 'the notice is still there after 2.5s');
+    for (let i = 0; i < 100 && (await note()) !== null; i++) await delay(50);
+    const lasted = Date.now() - t0;
+    assert.equal(await note(), null, 'the notice is gone');
+    assert.ok(lasted >= 3500 && lasted <= 5500, 'the notice lasts about four seconds: ' + lasted + 'ms');
+    assert.equal(await keyListeners(), before + 1, 'the listener stays while the feature is on');
+    await evaluate(box('wall-mode') + '.click()');
+    assert.equal(await keyListeners(), before, 'switching off from the panel removes the listener');
+    await evaluate(box('wall-mode') + '.click()');
+    await evaluate(box('wall-mode') + '.click()'); // Off again before the timer ends: notice removed with it.
+    assert.equal(await note(), null, 'cleanup removes the notice');
+    assert.equal(await keyListeners(), before);
+    await delay(300);
+    await evaluate('document.querySelector("#monit-toolkit-panel button").click()'); // Reset: stored settings gone.
+    assert.equal(await stored(settingsKey), null);
+    await key('Escape', 'Escape', 27); // With the feature off nothing may listen: nothing is written.
+    assert.equal(await stored(settingsKey), null, 'no listener is left behind once the feature is off');
+    // Reload with it on: the early attribute has it, the bars are already hidden when the page has been parsed, and no notice shows.
+    await evaluate(box('wall-mode') + '.click()');
+    for (const dark of [true, false]) {
+      await setTheme(dark);
+      await visit('/', settingsOrigin);
+      assert.equal((await earlyState()).tweaks.includes('wall-mode'), true, 'early attribute includes wall-mode');
+      assert.deepEqual(await evaluate('window.barsBefore'), ['none', 'none'], 'bar and footer already hidden before the script\'s ready phase');
+      assert.equal(await note(), null, 'no notice after a reload');
+      await delay(300);
+      assert.equal(await note(), null, 'no notice shortly after a reload either');
+      assert.equal(await evaluate(box('wall-mode') + '.checked'), true);
+      assert.deepEqual(await bars(), ['none', 'none']);
+    }
+    // Wall mode with the other layout features: nothing is undone.
+    await setView(1920, 900);
+    await setFeature('sticky-bar', true);
+    await setFeature('compact-rows', true);
+    await setFeature('problems-only', true);
+    assert.deepEqual(await bars(), ['none', 'none'], 'with sticky-bar: still hidden');
+    assert.equal(await style('#header-row td', 'paddingTop'), '2px', 'with compact-rows: padding as compact rows has it');
+    assert.equal(await evaluate('Array.from(document.querySelectorAll("#header-row"), t => getComputedStyle(t).display).join()'), 'none,table,none', 'problems-only still hides the OK tables');
+    assert.ok(await evaluate('Array.from(document.querySelectorAll("#header-row"), t => t.getBoundingClientRect().width).every(w => w === 0 || w <= 1400.5)'), 'content-width still caps the tables');
+    await setView(375, 800);
+    assert.equal(await evaluate('getComputedStyle(document.querySelectorAll("#header-row")[1]).display'), 'block', 'narrow-tables still makes the table a scroll box');
+    assert.equal(await evaluate('document.querySelector("#main").scrollWidth <= document.querySelector("#main").clientWidth'), true, 'no sideways scroll of #main at 375px');
+    await setFeature('sticky-bar', false);
+    await setFeature('compact-rows', false);
+    await setFeature('problems-only', false);
+    // Every other page keeps its top bar and footer with the feature on, and Escape does not switch it off there.
+    await command('Emulation.clearDeviceMetricsOverride');
+    for (const path of ['/sample-worker', '/_runtime', '/_viewlog', '/_about', '/missing', '/bad']) {
+      await visit(path, settingsOrigin);
+      assert.equal((await earlyState()).tweaks.includes('wall-mode'), true, path + ' feature is on here');
+      const nav = await shown('#nav'), footer = await shown('#footer');
+      if (path === '/_about' || path === '/missing' || path === '/bad') assert.deepEqual([nav, footer], [null, null], path + ' has no bars of its own');
+      else assert.deepEqual([nav, footer], ['table', 'block'], path + ' keeps its top bar and footer');
+      assert.equal(await shown('#monit-toolkit-wall-note'), null, path + ' no notice');
+      const listeners = await keyListeners();
+      if (path === '/_viewlog') {
+        await evaluate('document.querySelector("textarea").focus()');
+        await key('Escape', 'Escape', 27);
+        assert.equal(await isOn(), true, path + ' Escape in the log text area does nothing');
+        await evaluate('document.activeElement.blur()');
+      }
+      await key('Escape', 'Escape', 27);
+      assert.equal(await isOn(), true, path + ' Escape does not switch it off');
+      assert.equal((await storedSettings())['wall-mode'], true, path);
+      assert.equal(await evaluate('document.title === ' + JSON.stringify(pageTitles[path])), true, path + ' tab title');
+      await evaluate(opener + '.click()'); // With the panel open, and then closed with Escape, still on.
+      await key('Escape', 'Escape', 27);
+      assert.equal(await isOn(), true, path);
+      assert.equal(await keyListeners(), listeners, path + ' no extra listener');
+    }
+    // Panel Escape on the overview, from the opener with the panel closed, and Reset.
+    await visit('/', settingsOrigin);
+    await evaluate(opener + '.click()');
+    await key('Escape', 'Escape', 27);
+    assert.equal(await isOn(), true, 'overview: the Escape that closed the panel did not leave wall mode');
+    await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
+    assert.equal(await isOn(), false, 'Reset turns it off');
+    assert.equal(await evaluate(box('wall-mode') + '.checked'), false);
+    assert.deepEqual(await bars(), ['table', 'block']);
+    assert.equal(await stored(settingsKey), null);
+    await visit('/', settingsOrigin);
+    assert.equal((await earlyState()).tweaks.includes('wall-mode'), false, 'off after Reset and a reload');
+    assert.deepEqual(await evaluate('window.barsBefore'), ['table', 'block']);
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  }
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
   for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/lookalike-buttons']) {
     await visit(path);
@@ -1924,7 +2115,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset).');
 } finally {
   clearTimeout(timer);
   chrome.kill();
