@@ -225,8 +225,14 @@ On 2026-12-11 the v0.3.29 `node --check` and offline Chrome suite passed with Ch
 - Check the overview, service, runtime, About and log pages at desktop and narrow widths. Inspect long values, focus visibility, status colors and button placement. A browser-generated error or authentication prompt may use the browser's own presentation.
 - Follow native links and wait for a natural refresh. Verify theme persistence and form visibility without submitting a service action. Disable and reload to check rollback.
 
-The Firefox result covers overall execution. Page-by-page visual acceptance, authentication behavior and Tampermonkey compatibility remain open. The toolkit license is undecided.
+The Firefox result covers overall execution. Page-by-page visual acceptance, authentication behavior and Tampermonkey compatibility remain open. The toolkit is released under the MIT License (see [License](#license)).
 
 The prototype documentation referenced this historical theme. [Monit theme by ManonStripes](https://gist.github.com/ManonStripes/e6c6709e5fa4a99c330371e0fdf90277)
 
 See the [changelog](CHANGELOG.md) for version history.
+
+## License
+
+Monit Toolkit is released under the [MIT License](LICENSE).
+
+Monit Toolkit is an independent project. It is not affiliated with or endorsed by Tildeslash Ltd, the publisher of Monit. The pages in `tests/fixtures/` reproduce the page structure and the stylesheet that Monit 6.1.0 serves, filled with synthetic data, so that the tests measure the layout of a real page. Monit itself is copyright Tildeslash Ltd and licensed under the GNU Affero General Public License version 3.

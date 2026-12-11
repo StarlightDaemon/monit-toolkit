@@ -1,0 +1,31 @@
+# Decisions
+
+IDs never change. Status words: `open`, `held: <who>`, `closed`.
+
+## D-001: Public repository (closed)
+
+Decided by the owner on 2026-12-11: this repository is public. It was created on that day as a local repository; creating the hosted repository and the first push are separate steps that need the owner's approval.
+
+## D-002: History imported from version folders, with private details replaced (closed)
+
+Before this repository existed, each version was a folder kept outside it. On 2026-12-11 every version from 0.3.0 to 0.3.31 was imported as one commit, in version order. The author date of each commit is the time of the newest file in its folder; the commit date is the day of the import.
+
+Because the repository is public, three kinds of private detail were replaced during the import, and nothing else was changed:
+
+- a private network address in the files of 0.3.0 and 0.3.1, replaced by the documentation address `192.0.2.10`;
+- the name of the host the script was first written for, in two `CHANGELOG.md` lines;
+- the owner's first name in two `CHANGELOG.md` entries, replaced by "the owner".
+
+`CHANGELOG.md` mentions two test benches (a Firefox bench and one that runs the script against a real local Monit). They are not in this repository.
+
+## D-003: MIT licence (held: owner, confirmed by approving the first push)
+
+On 2026-12-11 the owner asked for a licence to be ready for publication. MIT was chosen because the owner's other public repositories use it; `LICENSE` is the same text. Approving the first push confirms the choice. The pages in `tests/fixtures/` reproduce the page structure and stylesheet that Monit 6.1.0 serves, with synthetic data; `README.md` says so and names Monit's own licence.
+
+## D-004: The legacy storage key keeps its old name (held: owner)
+
+The script reads one legacy storage key, written by the script it replaced, so that a theme saved by that script is still found. The key's name begins with the label of the host the old script was written for. It is kept because renaming it would stop that lookup from working. The owner can decide to drop the legacy lookup in a later version; the key would then also have to be replaced in the history before publication, or accepted as it is.
+
+## D-005: Script metadata for publication (open)
+
+The userscript header has no `@license`, `@homepageURL`, `@updateURL` or `@downloadURL` yet. They need the hosted repository's address, so they are added as their own version once it exists.
