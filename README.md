@@ -1,8 +1,8 @@
 # Monit Toolkit
 
-**Version 0.3.13**
+**Version 0.3.14**
 
-Monit Toolkit refines the native Monit web interface with one dependency-free userscript. It adds a dark mode that makes service status colors, tables, and logs easier to read, plus a few small layout tweaks and small tools (see Customization), and one confirmation before Monit's risky service buttons, all switchable from a settings panel on the page. In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
+Monit Toolkit refines the native Monit web interface with one dependency-free userscript. It adds a dark mode that makes service status colors, tables, and logs easier to read, plus a few small layout tweaks and small tools (see Customization), and one confirmation before Monit's risky service buttons, all switchable from a settings panel on the page. Hovering over a service row or focusing its link highlights the full row (in dark mode and, with a light tint, in light mode) so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
 
 ## Installation
 
@@ -29,7 +29,7 @@ Edit the centralized `--md-*` CSS variables in the userscript manager, then save
 | `--md-surface` | Table/log surface | `#191e25` |
 | `--md-raised` | Navigation, headers and controls | `#222933` |
 | `--md-stripe` | Alternating rows | `#1d242d` |
-| `--md-row-highlight` | Focused or hovered service row | `#303d4d` |
+| `--md-row-highlight` | Focused or hovered service row (dark mode) | `#303d4d` |
 | `--md-border` | Dividers | `#394451` |
 | `--md-text` | Main text | `#e1e7ef` |
 | `--md-muted` | Secondary text | `#aebac9` |
@@ -51,6 +51,7 @@ Layout tweaks are independent of the theme: they apply in dark and light mode, a
 | `status-pills` | Default on. Draws status words (OK, Failed, Resource limit matched and the like) as small pills on the overview and service pages: a thin border and a faint fill taken from the text colour, fully rounded, on one line. Several statuses in one cell get one pill each. Only status words are pills; colours on metric values, program output and the grey "-" stay plain text. The text colour is unchanged in each theme, and rows keep their height. Narrow windows let a long status wrap. It has no CSS variable of its own. |
 | `content-width` | Default on. Caps the overview tables and the service and runtime status table at `--mt-content-width` (default `1400px`, set on `<html>` beside `--mt-name-col`) and keeps them centred, so very wide screens do not stretch the tables edge to edge. Narrower windows are unchanged: the tables keep Monit's own 95% width. The top bar, banner, footer and log view are not capped. Change the variable if 1400px feels too narrow or too wide. |
 | `compact-rows` | Default **off**: tick it in the settings panel to turn it on. Tighter vertical spacing: overview data cells get 2px top and bottom padding and, **in dark mode only**, status table cells on service and runtime pages 3px (in light mode they keep Monit's own padding, which may already be smaller). Overview header cells are trimmed, not flattened (14px above and 4px below, instead of Monit's 30px and 10px), so the stacked tables stay clearly separate; the banner's gap below it becomes 12px (from 30px) and its heading's top padding 12px. Left and right padding are not touched. The values are fixed (no CSS variable). Reset to defaults turns it off. |
+| `row-highlight` | Default on. Tints the overview row under the pointer or holding keyboard focus (a row's link focused), so you can follow its values across the table. Dark mode: the `--md-row-highlight` colour, as before. Light mode: a pale blue-grey, `--mt-row-highlight` (default `#d4e5fa`, set on `<html>` beside `--mt-name-col`), which differs from both Monit's plain (white) and striped (`#edf5ff`) rows; Monit's text and links keep at least 4.5:1 contrast on it. Header rows are never tinted. With the switch off nothing is tinted in either theme and the page is exactly as Monit drew it. CSS only. |
 
 ### Confirming risky actions
 
@@ -114,7 +115,11 @@ On 2026-12-10 the v0.3.12 `node --check` and offline Chrome suite passed with Ch
 
 On 2026-12-11 the v0.3.13 `node --check` and offline Chrome suite passed with Chrome for Testing (two runs after the last edit). The test server now answers a POST to a fixture address with a harmless page, and the suite answers the browser's dialogs over DevTools. It pressed the real buttons on the service fixture (now with Start, Stop, Restart, Enable and Disable monitoring forms) and the Runtime fixture (now with a validate form): Stop, Restart and Disable monitoring open a confirm dialog with the exact message; cancelling sends nothing and leaves the page where it was, accepting sends exactly one POST with the body `securitytoken=fixture-only&action=<value>`; Start, Enable monitoring, validate, View log, a form outside the button table, the read-only variants and a lookalike page open no dialog; the Runtime stop asks with the web-page message; the form markup equals the served markup; switched off in the panel the listener is gone at once, stays off after a reload, comes back when switched on and on Reset to defaults; a second injection gives one dialog per click. Scratch copies where cancelling did not cancel, Start also asked, cleanup kept the listener, or validate also asked each made the suite fail. A real Monit instance, Firefox, Violentmonkey and Tampermonkey were not exercised.
 
+On 2026-12-11 the v0.3.14 `node --check` and offline Chrome suite passed with Chrome for Testing. The suite now lists the default features once, in feature order, and builds every default-feature expectation from that list. It checked, in dark and light mode, on a plain and a striped overview row, that pointer hover and keyboard focus on a row's link give every cell of the row the tint with `row-highlight` on and change nothing with it off; that the dark tint is the 0.3.13 colour (`rgb(48, 61, 77)`) and the light tint (`rgb(212, 229, 250)`) differs from white and from the stripe and keeps Monit's text and link colours at 4.5:1 or more; that header rows are never tinted; and the panel switch, persistence (the early tweak attribute lacks the feature after reload) and Reset to defaults. It also checked that the settings panel, with its twelve checkboxes and the Reset button, stays inside an 800×600 window and scrolls within itself so every control can be reached. Scratch copies with the light rule removed, and with the switch ignored in dark mode, each failed the suite.
+
 ### Remaining acceptance checks
+
+- On the live overview in light mode, hover and Tab through the rows: the tint (`#d4e5fa`) should be visible but not loud, on both plain and striped rows. Change `--mt-row-highlight` if it is too strong or too faint.
 
 - On the live dashboard, press **Stop**, **Restart** or **Disable monitoring** on a service and cancel: the service must be left alone and the page unchanged. Do not test **Stop Monit http server?** on the live dashboard: it takes the web page down and cannot be started again from the browser.
 - Confirm the dialog appears in Firefox with Violentmonkey.

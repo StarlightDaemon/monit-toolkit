@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.13
+// @version      0.3.14
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.13';
+  const VERSION = '0.3.14';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -42,6 +42,7 @@
     { id: 'log-tail', label: 'Log opens at newest', hint: 'Scrolls the log view to its last lines.', on: true, run: () => logTail() },
     { id: 'confirm-actions', label: 'Confirm risky actions', hint: 'Asks before Stop, Restart, Disable monitoring or stopping the Monit web page.', on: true, run: ctx => confirmActions(ctx) },
     { id: 'problems-only', label: 'Problems only', hint: 'Hides services that are OK.', on: false, run: ctx => problemsOnly(ctx) },
+    { id: 'row-highlight', label: 'Row highlight', hint: 'Tints the overview row under the pointer or keyboard focus.', on: true },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -116,9 +117,6 @@
     html[${ATTR}="dark"] #header-row tr:not(.stripe) td {
       background: var(--md-surface);
     }
-    html[${ATTR}="dark"] #header-row tr:is(:hover, :focus-within) > td {
-      background: var(--md-row-highlight);
-    }
     html[${ATTR}="dark"] #status-table {
       background: var(--md-surface) !important;
       font-variant-numeric: tabular-nums;
@@ -179,7 +177,16 @@
       max-width: 72ch;
     }
     /* Layout tweaks apply in both themes: scoped by TWEAK_ATTR, never by the theme attribute. */
-    html[${TWEAK_ATTR}] { --mt-name-col: 200px; --mt-content-width: 1400px; }
+    html[${TWEAK_ATTR}] { --mt-name-col: 200px; --mt-content-width: 1400px; --mt-row-highlight: #d4e5fa; }
+    /* row-highlight: tint the overview row under the pointer or keyboard focus. Dark uses the palette's own colour;
+       light uses --mt-row-highlight, a blue-grey that differs from both the plain (white) and the striped (#edf5ff) row.
+       Cells only, so header rows (th) are never tinted. */
+    html[${ATTR}="dark"][${TWEAK_ATTR}~="row-highlight"] #header-row tr:is(:hover, :focus-within) > td {
+      background: var(--md-row-highlight);
+    }
+    html[${ATTR}="light"][${TWEAK_ATTR}~="row-highlight"] #header-row tr:is(:hover, :focus-within) > td {
+      background: var(--mt-row-highlight);
+    }
     /* hide-promo: blank the centre cell of the three-cell top bar. visibility keeps the layout. */
     html[${TWEAK_ATTR}~="hide-promo"] #main table#nav tr > td:nth-child(2):nth-last-child(2) {
       visibility: hidden;

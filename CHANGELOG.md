@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.14] — 2026-12-11
+
+- New feature `row-highlight` (on by default, switchable in the settings panel), CSS only: the overview row under the pointer or holding keyboard focus is tinted. In dark mode this is the existing `--md-row-highlight` tint, now under the switch (on: unchanged from 0.3.13; off: no tint). In light mode, which had no tint, the row's cells get `--mt-row-highlight` (`#d4e5fa`, defined once on `<html>`), visibly different from both the plain (white) and striped (`#edf5ff`) rows, with Monit's text and link colours at 4.5:1 or more against it. Header rows are never tinted. With the switch off the light page is exactly as Monit drew it.
+- Tests: tint on a plain and a striped row by pointer and by keyboard focus in dark and light, on and off; dark colour equals 0.3.13's; light contrast and difference; header rows; panel switch, reload (early attribute) and Reset; the twelve-checkbox panel inside an 800×600 window. The default-feature lists in the test file are now built from one ordered list. Changed assertions: the panel's checkbox list and count (11 to 12), the stored-settings map and the "all off" step (now also switches `row-highlight` off), and the literal tweak-attribute lists (now derived).
+
 ## [0.3.13] — 2026-12-11
 
 - New feature `confirm-actions` (on by default, switchable in the settings panel): asks with the browser's own confirm dialog before the risky buttons in Monit's `table#buttons`. On a service page: Stop (`Stop <service>?`), Restart (`Restart <service>?`) and Disable monitoring (`Disable monitoring of <service>?`), where the name is the second breadcrumb link in the top bar (`this service` if missing). On the Runtime page: stopping the Monit web page (`Stop the Monit web page? It cannot be started again from the browser.`). Start, Enable monitoring, validate, the debug switch, View log, forms outside the table and read-only pages are never asked.
