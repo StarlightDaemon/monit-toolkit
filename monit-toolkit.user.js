@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.1
+// @version      0.3.2
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
-// @include      https://192.0.2.10:2812/*
+// @include      http://*:2812/*
+// @include      https://*:2812/*
 // @noframes
 // @grant        none
 // @run-at       document-end
@@ -11,25 +12,28 @@
 
 (() => {
   'use strict';
-  const ORIGIN = 'https://192.0.2.10:2812';
-  const KEY = 'sentinel01.monit-dark.theme.v1';
-  const ATTR = 'data-sentinel-monit-theme';
-  const STYLE_ID = 'sentinel-monit-dark-style';
-  const BUTTON_ID = 'sentinel-monit-dark-toggle';
+  const KEY = 'monit-toolkit.theme.v1';
+  const LEGACY_KEY = 'sentinel01.monit-dark.theme.v1'; // Read-only fallback.
+  const ATTR = 'data-monit-toolkit-theme';
+  const STYLE_ID = 'monit-toolkit-style';
+  const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
 
-  // Fail closed on a different origin, frame, or non-HTML response.
-  if (location.origin !== ORIGIN || window.top !== window.self ||
+  // Fail closed in a frame or on a non-HTML response. No address check: page structure decides.
+  if (window.top !== window.self ||
       document.contentType !== 'text/html' || !document.body ||
       document.getElementById(STYLE_ID)) return;
 
   // _ping and _getid can also be served as text/html. Only theme native UI.
-  const nav = document.querySelector('#main table#nav');
-  const about = location.pathname === '/_about' && document.title === 'about monit' &&
-    document.querySelector('body > h1 a');
+  // Every shape must carry Monit's own name, since any address may match the include.
+  const isMonit = el => /^monit\b/i.test(el?.textContent.trim() ?? '');
+  const navTable = document.querySelector('#main table#nav');
+  const nav = isMonit(navTable?.querySelector('a[href$="_about"]')) ? navTable : null;
+  const about = location.pathname.endsWith('/_about') && document.title === 'about monit' &&
+    isMonit(document.querySelector('body > h1 a'));
   // The two upstream error templates share a reason heading and a signature link.
   const errorHeading = document.querySelector('body > h2');
-  const errorPage = errorHeading && document.querySelector('body > hr + a > font') &&
+  const errorPage = errorHeading && isMonit(document.querySelector('body > hr + a > font')) &&
     document.title.replace(/^\d{3} /, '') === errorHeading.textContent.trim();
   if (!nav && !about && !errorPage) return;
 
@@ -210,8 +214,11 @@
 
   let theme = DEFAULT_THEME;
   try {
+    const valid = value => value === 'light' || value === 'dark';
     const saved = localStorage.getItem(KEY);
-    if (saved === 'light' || saved === 'dark') theme = saved;
+    const legacy = localStorage.getItem(LEGACY_KEY);
+    if (valid(saved)) theme = saved;
+    else if (valid(legacy)) theme = legacy;
   } catch { /* Storage blocked: current-page toggle still works. */ }
 
   const style = document.createElement('style');

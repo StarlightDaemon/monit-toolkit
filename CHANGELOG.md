@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.2] — 2026-12-10
+
+- Works on any Monit dashboard on port 2812 over HTTP or HTTPS. The script no longer checks the address; it recognises Monit by page structure instead (the navigation's `Monit` version link, the About heading, or the error-page signature), so unrelated sites are left alone.
+- The About page is recognised under a reverse-proxy sub-path (any path ending in `/_about`).
+- The saved theme now uses the host-neutral key `monit-toolkit.theme.v1`. The previous key `sentinel01.monit-dark.theme.v1` is read as a fallback so an existing choice carries over. It is never written or deleted.
+- Renamed the internal element and attribute IDs to `monit-toolkit-style`, `monit-toolkit-toggle` and `data-monit-toolkit-theme`.
+- Offline tests now cover several origins (HTTP, bare IP, no port), a reverse-proxy sub-path, lookalike pages that must not be themed, and the previous-preference fallback.
+
 ## [0.3.1] — 2026-12-06
 
 - Highlight the full overview row in dark mode when a service link has focus or a mouse pointer is over the row. Status text retains its native meaning and theme color.

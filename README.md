@@ -1,6 +1,6 @@
 # Monit Toolkit
 
-**Version 0.3.1**
+**Version 0.3.2**
 
 Monit Toolkit adds dark mode to the native Monit web interface with one dependency-free userscript. It makes service status colors, tables, and logs easier to read. In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
 
@@ -8,10 +8,10 @@ Monit Toolkit adds dark mode to the native Monit web interface with one dependen
 
 1. In Tampermonkey or Violentmonkey, disable the previous Monit Dark Mode script if installed. The new namespace can create a second manager entry.
 2. Create a new userscript in one manager, replace the template with the entire contents of `monit-toolkit.user.js`, save it and enable it. Enable browser-level userscript execution if your manager requires it.
-3. Open the authorized dashboard at `https://192.0.2.10:2812/` and authenticate normally. Both the metadata include and runtime origin check specify this exact HTTPS host and port.
+3. Open your Monit dashboard and authenticate normally. The script runs on any address with port 2812, over HTTP or HTTPS. For a different port or a reverse-proxied address, add that address as a custom include/match rule for the script in the userscript manager's per-script settings, or edit the `@include` lines. The script decides whether to act from Monit's page structure, not from the address.
 4. Use **Dark mode** beside the version link, or at the top of About and native error pages. Tab to the button and press Space or Enter. Pressed means dark. Turning it off restores Monit's light presentation with the toggle still available.
 
-Dark is the default. Each page reads the existing origin-local preference, including on native refresh. With storage blocked, a selection lasts for the current page.
+Dark is the default. Each page reads the origin-local preference, including on native refresh. With storage blocked, a selection lasts for the current page.
 
 ## Customization
 
@@ -38,7 +38,7 @@ Change `DEFAULT_THEME` to `light` to make the native theme the default for new p
 
 ## Privacy and removal
 
-The script runs in the top-level Monit HTML document with no privileged grants. It adds a stylesheet and a button. It makes no requests and uses system fonts. Native navigation, authentication, service forms, log content and refresh metadata remain under Monit's control. The only stored value is `dark` or `light` under `sentinel01.monit-dark.theme.v1`.
+The script activates only in a top-level HTML document that has Monit's own structure, with no privileged grants. It adds a stylesheet and a button. It makes no requests and uses system fonts. Native navigation, authentication, service forms, log content and refresh metadata remain under Monit's control. The only stored value is `dark` or `light` under `monit-toolkit.theme.v1`. The earlier key `sentinel01.monit-dark.theme.v1` is read, never written, so an existing choice carries over.
 
 To uninstall, disable or remove the script in the manager and reload. To reset the preference, remove only that key from the dashboard origin's local storage.
 
@@ -54,8 +54,13 @@ On 2026-12-06 the operator reported clean overall execution of v0.3.0 in Firefox
 
 The v0.3.1 offline Chrome suite also passed across all seven layouts. It exercised pointer hover on a striped service row, keyboard focus on an unstriped row, the failure metric color, and native light-mode restoration.
 
+On 2026-12-10 the v0.3.2 `node --check` and offline Chrome suite passed with Chrome for Testing. Beyond the earlier checks, the suite themed the overview on an HTTPS fixture host, a plain-HTTP bare IP and a no-port reverse-proxy host, and themed the overview and About page under a `/monit/` sub-path. It left lookalike pages unthemed (a nav table without a Monit version link, an About-titled page at a path not ending in `/_about`, an About page and an error page whose signature is not Monit's). It confirmed that a preference stored only under the previous key loads, and that toggling writes the new key and leaves the old one. Userscript managers and live dashboards were not exercised.
+
 ### Remaining acceptance checks
 
+- Confirm in Tampermonkey and Violentmonkey that the two port-2812 include patterns match a real dashboard on HTTP and HTTPS.
+- Confirm on a live dashboard that the navigation version link, the About heading and the error-page signature really begin with "Monit"; the fixtures are synthetic.
+- The previous script used different element IDs, so make sure the old version is replaced rather than running alongside.
 - Record the installed Monit version and test installation independently in Tampermonkey. Check that a saved v0.2.0 light preference carries forward.
 - Check the overview, service, runtime, About and log pages at desktop and narrow widths. Inspect long values, focus visibility, status colors and button placement. A browser-generated error or authentication prompt may use the browser's own presentation.
 - Follow native links and wait for a natural refresh. Verify theme persistence and form visibility without submitting a service action. Disable and reload to check rollback.

@@ -8,9 +8,11 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const source = await readFile(new URL('../monit-toolkit.user.js', import.meta.url), 'utf8');
-const origin = 'https://192.0.2.10:2812';
-const pref = 'sentinel01.monit-dark.theme.v1';
-const button = 'document.querySelector("#sentinel-monit-dark-toggle")';
+const origin = 'https://monit.example.test:2812';
+const pref = 'monit-toolkit.theme.v1';
+const legacyPref = 'sentinel01.monit-dark.theme.v1';
+const legacyOrigin = 'http://legacy.example.test:2812';
+const button = 'document.querySelector("#monit-toolkit-toggle")';
 const pages = new Map();
 for (const [path, fixture] of Object.entries({
   '/': 'overview', '/sample-worker': 'service', '/_runtime': 'runtime',
@@ -24,6 +26,14 @@ pages.set('/plain', pages.get('/'));
 pages.set('/xml', '<sample/>');
 pages.set('/frame', '<iframe src="/sample-worker"></iframe>');
 pages.set('/storage', pages.get('/'));
+// Reverse-proxy sub-path.
+pages.set('/monit/', pages.get('/'));
+pages.set('/monit/_about', pages.get('/_about'));
+// Lookalikes that must stay untouched.
+pages.set('/lookalike-nav', '<html><head><title>Docs</title></head><body><div id="main"><table id="nav"><tr><td><p class="right"><a href="_about">About us</a></p></td></tr></table></div></body></html>');
+pages.set('/lookalike-about', pages.get('/_about'));
+pages.set('/other/_about', pages.get('/_about').replace('monit 6.1.0', 'nginx 1.0'));
+pages.set('/lookalike-error', pages.get('/missing').replace('>Monit</font>', '>nginx</font>'));
 const profile = await mkdtemp(join(tmpdir(), 'mt-chrome-'));
 const chrome = spawn(process.env.CHROME_PATH || 'google-chrome', [
   '--headless', '--disable-background-networking', '--disable-component-update',
@@ -39,7 +49,8 @@ let buffer = '';
 const requests = [];
 const expectedDocuments = [];
 const failures = [];
-const allowedOrigins = new Set([origin, 'https://192.0.2.10:2813', 'http://192.0.2.10:2812', 'https://unrelated.invalid:2812']);
+const otherOrigins = ['http://192.0.2.10:2812', 'https://dashboard.example.test'];
+const allowedOrigins = new Set([origin, legacyOrigin, ...otherOrigins]);
 function command(method, params = {}, session = sessionId) {
   const id = ++nextId;
   return new Promise((resolve, reject) => {
@@ -133,6 +144,11 @@ try {
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `
     if (location.pathname === '/storage')
       Object.defineProperty(window, 'localStorage', { get() { throw Error('storage blocked'); } });
+    // Seed only the previous key, once, on a dedicated origin.
+    if (location.origin === ${JSON.stringify(legacyOrigin)} && localStorage.getItem('seeded') === null) {
+      localStorage.setItem('seeded', '1');
+      localStorage.setItem(${JSON.stringify(legacyPref)}, 'light');
+    }
     document.addEventListener('DOMContentLoaded', () => {
       window.nativeBefore = (${nativeSnapshot})();
       ${source}
@@ -145,8 +161,8 @@ try {
     assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
     assert.equal(await evaluate(button + '.form'), null, path);
     await evaluate(source);
-    assert.equal(await evaluate('document.querySelectorAll("#sentinel-monit-dark-toggle").length'), 1);
-    assert.equal(await evaluate('document.querySelectorAll("#sentinel-monit-dark-style").length'), 1);
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-toggle").length'), 1);
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-style").length'), 1);
     if (path === '/') {
       assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#header-row"), t => getComputedStyle(t.querySelector("td")).paddingTop)'), ['6px', '6px']);
       const metric = 'td.right.red-text';
@@ -183,7 +199,7 @@ try {
   for (let i = 0; i < 10 && !(await evaluate('document.activeElement === ' + button)); i++)
     await key('Tab', 'Tab', 9);
   assert.equal(await evaluate('document.activeElement === ' + button), true);
-  assert.equal(await style('#sentinel-monit-dark-toggle', 'outlineStyle'), 'solid');
+  assert.equal(await style('#monit-toolkit-toggle', 'outlineStyle'), 'solid');
   await key('Enter', 'Enter', 13);
   assert.equal(await evaluate(pressed), 'false');
   assert.equal(await style('body', 'backgroundColor'), 'rgb(255, 255, 255)');
@@ -203,11 +219,27 @@ try {
   assert.equal(await evaluate(pressed), 'true');
   await evaluate(button + '.click()');
   assert.equal(await evaluate(pressed), 'false');
-  for (const site of [...allowedOrigins].slice(1)) {
+  for (const site of otherOrigins) {
     await visit('/', site);
-    assert.equal(await evaluate(button), null);
+    assert.equal(await evaluate(pressed), 'true', site);
+    assert.equal(await style('body', 'backgroundColor'), 'rgb(17, 20, 24)', site);
   }
-  for (const path of ['/_ping', '/plain', '/xml', '/frame']) {
+  for (const path of ['/monit/', '/monit/_about']) {
+    await visit(path);
+    assert.equal(await evaluate(pressed), 'false', path); // Stored light on this origin.
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-style").length'), 1, path);
+  }
+  // Previous key only: loads light, then the toggle writes the new key and leaves the old one.
+  await visit('/', legacyOrigin);
+  assert.equal(await evaluate(pressed), 'false');
+  assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), null);
+  await evaluate(button + '.click()');
+  assert.equal(await evaluate(pressed), 'true');
+  assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), 'dark');
+  assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(legacyPref) + ')'), 'light');
+  await visit('/', legacyOrigin);
+  assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
+  for (const path of ['/_ping', '/plain', '/xml', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/frame']) {
     await visit(path);
     assert.equal(await evaluate(button), null);
   }
@@ -217,7 +249,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("button")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame, MIME and origin checks.');
+  console.log('Passed seven themed layouts, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks.');
 } finally {
   clearTimeout(timer);
   chrome.kill();
