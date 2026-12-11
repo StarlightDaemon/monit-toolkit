@@ -60,6 +60,8 @@ pages.set('/log-below', logPage(logLines(1039999)));
 pages.set('/log-utf8', logPage('\u00e9'.repeat(520000))); // 520,000 characters but 1,040,000 bytes.
 pages.set('/log-utf8-below', logPage('\u00e9'.repeat(519999) + 'x')); // 1,039,999 bytes.
 pages.set('/log-off', pages.get('/_viewlog').replace(/<form>[\s\S]*?<\/form>/, '<p>Logging is switched off, so there is nothing to show.</p>'));
+variant('/pending', [['<span class="green-text">OK</span></td><td>check passed', '<span class="green-text">OK</span> - restart pending</td><td>check passed']]);
+pages.set('/other-only', pages.get('/one').replace(okSpan, '<span>Waiting</span>')); // A table whose only status has no colour class.
 variant('/runtime-empty', [['<a href="_runtime">Runtime</a>', '<a href="_runtime"></a>']]);
 // Reverse-proxy sub-path.
 pages.set('/monit/', pages.get('/'));
@@ -434,7 +436,8 @@ try {
       localStorage.setItem(${JSON.stringify(legacyPref)}, 'light');
     }
     // Listeners fire in registration order: snapshot, then the script's ready phase, then fixtureReady.
-    document.addEventListener('DOMContentLoaded', () => { window.nativeBefore = (${nativeSnapshot})(); window.titleBefore = document.title; window.logBefore = document.querySelector('textarea')?.value ?? null; });
+    document.addEventListener('DOMContentLoaded', () => { window.nativeBefore = (${nativeSnapshot})(); window.titleBefore = document.title; window.logBefore = document.querySelector('textarea')?.value ?? null;
+      window.rowsBefore = Array.from(document.querySelectorAll('#header-row tr'), tr => getComputedStyle(tr).display); });
     // The script is injected at new-document time, so its early phase runs while <html> may not exist.
     ${source}
     // Registered after the script's own observer, so it sees what the early phase did once <body> exists.
@@ -603,13 +606,13 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'problems-only': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
   assert.equal(await panelClosed(), true);
-  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse,checkboxtrue,checkboxtrue,checkboxtrue'); // Compact rows is off by default.
-  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 9);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse'); // Compact rows and Problems only are off by default.
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 10);
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("compact-rows")'), false); // Not in the defaults.
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel button").type + document.querySelector("#monit-toolkit-panel button").textContent'), 'buttonReset to defaults');
   assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel form, #monit-toolkit-panel a, #monit-toolkit-panel textarea").length'), 0);
@@ -704,11 +707,14 @@ try {
   // Reset to defaults: features back on, settings key removed, dark again, address still known.
   await evaluate(box('theme') + '.click()');
   await evaluate(opener + '.click()');
-  await evaluate(box('compact-rows') + '.click()'); // Switched on (the four defaults are still off here), so Reset has something to turn off.
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows');
+  await evaluate(box('compact-rows') + '.click()'); // Switched on (the defaults are still off here), so Reset has something to turn off.
+  await evaluate(box('problems-only') + '.click()');
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows problems-only');
   await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
   assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked'), true);
-  assert.equal(await evaluate(box('compact-rows') + '.checked'), false); // Reset turns the off-by-default feature back off.
+  assert.equal(await evaluate(box('compact-rows') + '.checked'), false); // Reset turns the off-by-default features back off.
+  assert.equal(await evaluate(box('problems-only') + '.checked'), false);
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null);
   assert.equal(await stored(settingsKey), null);
   await inStep(true);
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks);
@@ -932,6 +938,108 @@ try {
   await visit('/log-off', settingsOrigin);
   assert.equal(await evaluate('document.querySelector("[data-monit-toolkit]")'), null);
   assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true);
+  // Problems only (same origin, empty settings): OK rows and all-OK tables are hidden, the bar says how many are shown.
+  const barText = () => evaluate('document.querySelector("#monit-toolkit-problems span")?.textContent ?? null');
+  const rowShown = () => evaluate('Array.from(document.querySelectorAll("#header-row tr:not(:has(th))"), tr => tr.querySelector("a").textContent + ":" + getComputedStyle(tr).display)');
+  const tableShown = () => evaluate('Array.from(document.querySelectorAll("#header-row"), t => getComputedStyle(t).display)');
+  const marks = () => evaluate('document.querySelectorAll("[data-monit-toolkit-show]").length');
+  const allRows = names => names.map(name => name + ':table-row');
+  const everyRow = ['fixture-node', 'sample-worker', 'sample-idle', 'sample-check'];
+  const useSettings = json => evaluate('localStorage.setItem(' + JSON.stringify(settingsKey) + ', ' + JSON.stringify(json) + ')');
+  await visit('/', settingsOrigin);
+  assert.equal(await evaluate(box('problems-only') + '.checked'), false); // Off by default.
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("problems-only")'), false);
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null);
+  assert.deepEqual(await rowShown(), allRows(everyRow));
+  assert.deepEqual(await tableShown(), ['table', 'table', 'table']);
+  assert.equal(await marks(), 0);
+  const quiet = { title: await title(), summary: await summaryNow() };
+  await evaluate(box('problems-only') + '.click()');
+  assert.deepEqual(await rowShown(), ['fixture-node:none', 'sample-worker:table-row', 'sample-idle:table-row', 'sample-check:none']);
+  assert.deepEqual(await tableShown(), ['none', 'table', 'none']); // The System and Program tables go, header included.
+  assert.equal(await barText(), 'Showing 2 of 4 services');
+  assert.equal(await evaluate('(() => { const bar = document.querySelector("#monit-toolkit-problems"), b = bar.querySelector("button"); return [bar.tagName, bar.getAttribute("role"), bar.hasAttribute("data-monit-toolkit"), b.type, b.textContent, b.hasAttribute("data-monit-toolkit"), bar.previousElementSibling.id, document.querySelectorAll("#monit-toolkit-problems").length].join(); })()'), 'DIV,status,true,button,Show all,true,monit-toolkit-summary,1');
+  assert.equal(await marks(), 1); // Only the Process table needed a mark; nothing was removed or reordered.
+  assert.equal(await evaluate('document.querySelectorAll("#header-row tr").length'), 7);
+  assert.equal(await title(), quiet.title); // Hiding rows changes neither the tab title nor the summary.
+  assert.equal(await summaryNow(), quiet.summary);
+  assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true);
+  assert.deepEqual(await storedSettings(), mapOf(true, true, true, true, false, { 'problems-only': true }));
+  // The bar follows the summary when that comes and goes, and sits after the banner without it.
+  await evaluate(box('status-summary') + '.click()');
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems").previousElementSibling.id'), 'header');
+  await evaluate(box('status-summary') + '.click()');
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems").previousElementSibling.id'), 'monit-toolkit-summary');
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-summary").previousElementSibling.id'), 'header');
+  // Next load: the attribute is there from the first moment and the OK rows are hidden before the script runs.
+  await visit('/', settingsOrigin);
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: defaultTweaks + ' problems-only', style: true });
+  assert.deepEqual(await evaluate('window.rowsBefore'), ['table-row', 'none', 'table-row', 'table-row', 'table-row', 'table-row', 'none']);
+  assert.equal(await barText(), 'Showing 2 of 4 services');
+  // Show all: the same as unticking the panel box. Persisted, box unticked, everything back at once, nothing left behind.
+  await click('#monit-toolkit-problems button');
+  assert.equal(await evaluate(box('problems-only') + '.checked'), false);
+  assert.equal((await storedSettings())['problems-only'], false);
+  assert.deepEqual(await rowShown(), allRows(everyRow));
+  assert.deepEqual(await tableShown(), ['table', 'table', 'table']);
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null);
+  assert.equal(await marks(), 0);
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks);
+  assert.equal(await summaryNow(), quiet.summary);
+  await visit('/', settingsOrigin);
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: defaultTweaks, style: true });
+  assert.deepEqual(await rowShown(), allRows(everyRow));
+  // Reset to defaults turns it off as well.
+  await evaluate(box('problems-only') + '.click()');
+  assert.equal(await barText(), 'Showing 2 of 4 services');
+  await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null);
+  assert.deepEqual(await rowShown(), allRows(everyRow));
+  assert.equal(await stored(settingsKey), null);
+  // Everything OK: no rows at all, the bar says so and has the way back. A second injection adds no second bar.
+  await useSettings('{"problems-only":true}');
+  await visit('/all-ok', settingsOrigin);
+  assert.equal(await barText(), 'All 4 services OK');
+  assert.deepEqual(await rowShown(), everyRow.map(name => name + ':none'));
+  assert.deepEqual(await tableShown(), ['none', 'none', 'none']);
+  assert.equal(await marks(), 0);
+  assert.equal(await title(), monitTitle);
+  await evaluate(source);
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-problems").length'), 1);
+  await click('#monit-toolkit-problems button');
+  assert.deepEqual(await rowShown(), allRows(everyRow));
+  assert.equal((await storedSettings())['problems-only'], false);
+  // "OK - restart pending" is not OK: its row, and its table, stay. A row with no colour class stays too, even alone in its table.
+  await useSettings('{"problems-only":true}');
+  await visit('/pending', settingsOrigin);
+  assert.deepEqual(await rowShown(), ['fixture-node:none', 'sample-worker:table-row', 'sample-idle:table-row', 'sample-check:table-row']);
+  assert.deepEqual(await tableShown(), ['none', 'table', 'table']);
+  assert.equal(await barText(), 'Showing 3 of 4 services');
+  assert.equal(await marks(), 3); // The pending row and two tables.
+  assert.equal(await title(), '(1 not OK) ' + monitTitle);
+  await evaluate(box('problems-only') + '.click()');
+  assert.equal(await marks(), 0);
+  await visit('/other', settingsOrigin);
+  await evaluate(box('problems-only') + '.click()');
+  assert.deepEqual(await rowShown(), ['fixture-node:none', 'sample-worker:table-row', 'sample-idle:table-row', 'sample-check:none']);
+  assert.equal(await barText(), 'Showing 2 of 4 services');
+  await visit('/other-only', settingsOrigin); // The switch, stored on by the step above, is still on.
+  assert.equal(await evaluate(box('problems-only') + '.checked'), true);
+  assert.deepEqual(await rowShown(), ['fixture-node:table-row']);
+  assert.deepEqual(await tableShown(), ['table']);
+  assert.equal(await barText(), 'Showing 1 of 1 service');
+  await useSettings('{"problems-only":true}');
+  // Other pages are unaffected with the feature on: no bar, no marks, rows and titles as before.
+  for (const path of ['/sample-worker', '/_runtime', '/_viewlog', '/_about', '/missing']) {
+    await visit(path, settingsOrigin);
+    assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("problems-only")'), true, path);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null, path);
+    assert.equal(await marks(), 0, path);
+    assert.equal(await title(), pageTitles[path], path);
+    assert.equal(await evaluate('Array.from(document.querySelectorAll("#status-table tr"), r => getComputedStyle(r).display).every(d => d === "table-row")'), true, path);
+    assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
+  }
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Narrow viewport: the open panel stays inside it, and scrolls inside itself when the window is short.
   await evaluate(opener + '.click()');
   await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -958,6 +1066,7 @@ try {
     assert.equal(await evaluate(box('status-pills') + '.checked'), true, raw);
     assert.equal(await evaluate(box('content-width') + '.checked'), true, raw);
     assert.equal(await evaluate(box('compact-rows') + '.checked'), false, raw);
+    assert.equal(await evaluate(box('problems-only') + '.checked'), false, raw);
     assert.equal(await evaluate(box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked'), true, raw);
   }
   // The off-by-default feature, switched on in stored settings, is on from the first paint.
@@ -994,7 +1103,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

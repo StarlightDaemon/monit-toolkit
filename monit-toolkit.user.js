@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.11
+// @version      0.3.12
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,12 +19,14 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.11';
+  const VERSION = '0.3.12';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
   const SUMMARY_ID = 'monit-toolkit-summary';
   const LOG_NOTICE_ID = 'monit-toolkit-log-notice';
+  const PROBLEMS_ID = 'monit-toolkit-problems';
+  const SHOW_ATTR = 'data-monit-toolkit-show'; // problems-only: marks a pending row or a table that must stay visible.
   const LOG_NOTICE_BYTES = 1040000; // Monit puts only the first 1,048,576 bytes of the log file on the page.
   // Every switchable feature. `on` is the default; the settings panel overrides it per address.
   // A feature that runs script has `run({ nav })`, which returns its cleanup function. It starts in the ready phase
@@ -38,6 +40,7 @@
     { id: 'tab-status', label: 'Status in tab title', hint: 'Shows how many services are not OK in the browser tab.', on: true, run: ctx => tabStatus(ctx) },
     { id: 'status-summary', label: 'Status summary', hint: 'One line under the banner with the count of services in each state.', on: true, run: () => statusSummary() },
     { id: 'log-tail', label: 'Log opens at newest', hint: 'Scrolls the log view to its last lines.', on: true, run: () => logTail() },
+    { id: 'problems-only', label: 'Problems only', hint: 'Hides services that are OK.', on: false, run: ctx => problemsOnly(ctx) },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -213,6 +216,15 @@
     html[${ATTR}="dark"][${TWEAK_ATTR}~="compact-rows"] #status-table :is(th, td) { padding-top: 3px; padding-bottom: 3px; }
     html[${TWEAK_ATTR}~="compact-rows"] #header { margin-bottom: 12px; }
     html[${TWEAK_ATTR}~="compact-rows"] #header h1 { padding-top: 12px; }
+    /* problems-only: hide OK rows in CSS so they never flash at a reload. A row is OK when its status cell has a green
+       span and no other colour. The script marks (SHOW_ATTR) rows with a pending action and tables that still have a
+       row to show, since CSS cannot read text or nest :has(). A table with no coloured problem status is hidden unless marked. */
+    html[${TWEAK_ATTR}~="problems-only"] #header-row tr:has(> td:nth-child(2) span.green-text):not(:has(> td:nth-child(2) span:is(.red-text, .orange-text, .yellow-text, .blue-text, .gray-text))):not([${SHOW_ATTR}]) {
+      display: none;
+    }
+    html[${TWEAK_ATTR}~="problems-only"] table#header-row:not(:has(td:nth-child(2) span:is(.red-text, .orange-text, .yellow-text, .blue-text, .gray-text))):not([${SHOW_ATTR}]) {
+      display: none;
+    }
     @media (max-width: 48rem) {
       html[${TWEAK_ATTR}~="status-pills"] :is(#header-row, #status-table) td > span:is(.green-text, .red-text, .yellow-text, .orange-text, .blue-text, .gray-text) {
         white-space: normal;
@@ -351,6 +363,28 @@
     #${SUMMARY_ID} .mt-bad { color: #b3261e; }
     html[${ATTR}="dark"] #${SUMMARY_ID} { color: var(--md-muted); font-family: var(--md-font); }
     html[${ATTR}="dark"] #${SUMMARY_ID} .mt-bad { color: var(--md-red) !important; }
+    /* problems-only: the bar saying how much is shown, with the way back. */
+    #${PROBLEMS_ID} {
+      box-sizing: border-box;
+      margin: 8px auto;
+      padding: 0 12px;
+      color: #243142;
+      font: 13px/1.5 system-ui, sans-serif;
+      text-align: center;
+    }
+    #${PROBLEMS_ID} button {
+      appearance: none;
+      margin: 0 0 0 8px;
+      padding: 2px 10px;
+      border: 1px solid #68788a;
+      border-radius: 5px;
+      background: #f2f5f8;
+      color: #243142;
+      font: 600 12px/1.4 system-ui, sans-serif;
+      cursor: pointer;
+    }
+    html[${ATTR}="dark"] #${PROBLEMS_ID} { color: var(--md-text); font-family: var(--md-font); }
+    html[${ATTR}="dark"] #${PROBLEMS_ID} button { background: var(--md-raised); color: var(--md-text); border-color: var(--md-border); }
     /* log-tail: the notice above Monit's form when the log has reached Monit's 1 MiB limit. */
     #${LOG_NOTICE_ID} {
       margin: 8px auto;
@@ -454,6 +488,30 @@
     });
     banner.after(line);
     return () => line.remove();
+  };
+
+  // problems-only: the hiding itself is CSS (see the rules above); this marks what CSS cannot know and adds the bar
+  // "Showing X of N services" with a Show all button that switches the feature off like the panel checkbox does.
+  const problemsOnly = ({ switchFeature }) => {
+    const banner = document.querySelector('#header');
+    const services = banner && document.querySelector('#header-row') ? classifyRows() : [];
+    if (!services.length) return () => {};
+    const shown = service => service.state !== 'ok' || service.pending;
+    const marked = services.filter(service => service.state === 'ok' && service.pending).map(service => service.row);
+    marked.push(...new Set(services.filter(shown).map(service => service.row.closest('table'))));
+    for (const el of marked) el.setAttribute(SHOW_ATTR, '');
+    const n = services.length;
+    const count = services.filter(shown).length;
+    const plural = n === 1 ? ' service' : ' services';
+    const showAll = own('button', { type: 'button', textContent: 'Show all' });
+    showAll.addEventListener('click', () => switchFeature('problems-only', false));
+    const bar = own('div', { id: PROBLEMS_ID }, own('span', { textContent: count ? 'Showing ' + count + ' of ' + n + plural : 'All ' + n + plural + ' OK' }), showAll);
+    bar.setAttribute('role', 'status');
+    (document.getElementById(SUMMARY_ID) || banner).after(bar);
+    return () => {
+      bar.remove();
+      for (const el of marked) el.removeAttribute(SHOW_ATTR);
+    };
   };
 
   // log-tail: on the log page, scroll the text area to its end once. When the text is close to Monit's 1 MiB limit the
@@ -596,11 +654,14 @@
     };
     button.addEventListener('click', () => setTheme(theme === 'dark' ? 'light' : 'dark'));
     box('theme').addEventListener('change', event => setTheme(event.target.checked ? 'dark' : 'light'));
-    for (const f of FEATURES) box(f.id).addEventListener('change', event => {
-      settings[f.id] = event.target.checked;
+    // Every way of switching a feature goes through here: setting, tweak attribute, running state, panel box, storage.
+    const switchFeature = (id, on) => {
+      settings[id] = on;
       applyTweaks();
+      box(id).checked = on;
       try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* No storage. */ }
-    });
+    };
+    for (const f of FEATURES) box(f.id).addEventListener('change', event => switchFeature(f.id, event.target.checked));
     reset.addEventListener('click', () => {
       settings = defaults();
       applyTweaks();
@@ -633,7 +694,7 @@
     reconcile = () => {
       for (const f of FEATURES) {
         if (!f.run) continue;
-        if (settings[f.id] && !running.has(f.id)) running.set(f.id, f.run({ nav }) || (() => {}));
+        if (settings[f.id] && !running.has(f.id)) running.set(f.id, f.run({ nav, switchFeature }) || (() => {}));
         else if (!settings[f.id] && running.has(f.id)) {
           running.get(f.id)();
           running.delete(f.id);

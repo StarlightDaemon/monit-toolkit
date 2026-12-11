@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.12] — 2026-12-10
+
+- New feature `problems-only`, **off by default**: on the overview, services that are OK are hidden, and a table with nothing left to show is hidden with its header. Hiding is CSS (`:has()`) under the feature's tweak attribute, so OK rows do not flash at reload. Rows with a pending action stay visible; the script marks them and the tables that still have rows with `data-monit-toolkit-show` and removes the marks on cleanup.
+- A bar of ours (`#monit-toolkit-problems`, after the summary or banner) reads `Showing X of N services` or `All N services OK`, with a **Show all** button that switches the feature off through the same `switchFeature` path as the panel checkbox. The panel checkbox handler now calls `switchFeature`; behaviour is unchanged.
+- Tab title and summary are unaffected by hidden rows. Offline tests cover all of the above; the default-feature lists are unchanged because the feature is off by default.
+
 ## [0.3.11] — 2026-12-10
 
 - New feature `log-tail` (on by default, switchable in the settings panel): the View log page opens with its text box scrolled to the last line. It scrolls once per page load and never again, so you can scroll up and read; it does not touch the log text, the box's attributes or Monit's form.
