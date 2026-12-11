@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.28
+// @version      0.3.29
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.28';
+  const VERSION = '0.3.29';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -840,8 +840,13 @@
   // breadcrumb), r follows the link to the Runtime page that Monit puts on the overview (the banner's "running"), s opens or closes the settings panel
   // as a click on the gear does, / focuses the service-filter box and selects its text. Links are activated, not read and rewritten, so the navigation
   // is Monit's own; there is no key for the log, because Monit reaches it only by submitting a form with its token, and this script never submits one.
-  // A key is ignored with Ctrl, Alt or Meta held, when it repeats, when something else has already handled it, while composing text, and when typed in an
-  // input, textarea, select or editable element. The letters also do nothing with Shift. preventDefault() is called only for a key that does something.
+  // A key is ignored with Ctrl, Alt or Meta held, when it repeats, when something else has already handled it, while composing text, and when typed in a
+  // place that takes text (see takesText). The letters also do nothing with Shift. preventDefault() is called only for a key that does something.
+  // Only text entry counts as typing: a checkbox, a button and the other inputs that take no text do not, so `s` still closes the settings panel
+  // while the focus sits on one of its checkboxes (opening the panel puts the focus there); closing it that way gives the focus back to the gear, as Escape does.
+  const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'range', 'color', 'file']);
+  const takesText = target => target instanceof Element &&
+    (target.isContentEditable || target.closest('textarea, select') !== null || (target.matches('input') && !NON_TEXT_INPUTS.has(target.type)));
   const keyboardShortcuts = ({ nav }) => {
     if (!nav) return () => {}; // About and error pages have no top bar: nothing to follow, and no keys.
     const runtimeLink = () => Array.from(document.querySelectorAll('#main a[href]')).find(link => {
@@ -853,8 +858,7 @@
     });
     const onKey = event => {
       if (event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.defaultPrevented || event.isComposing) return;
-      const target = event.target;
-      if (target instanceof Element && (target.closest('input, textarea, select') || target.isContentEditable)) return;
+      if (takesText(event.target)) return;
       const letter = event.shiftKey ? '' : event.key;
       let go = null;
       if (letter === 'h') go = document.querySelector('#main table#header-row') ? null : nav.querySelector('tr > td:first-child a'); // The overview is Home.
@@ -866,7 +870,14 @@
       if (event.key === '/') {
         go.focus();
         go.select();
-      } else go.click();
+      } else {
+        // Closing the panel from inside it: the click does what the gear does, which leaves the focus where it is, on a checkbox that is now hidden.
+        // Give it to the gear, as Escape does.
+        const panel = document.getElementById(PANEL_ID);
+        const leaving = go.id === SETTINGS_ID && panel && !panel.hidden && panel.contains(document.activeElement);
+        go.click();
+        if (leaving) go.focus();
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
