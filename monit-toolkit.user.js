@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.4
+// @version      0.3.5
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,8 +19,15 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  // Layout tweaks, independent of the theme. Set one to false to turn it off.
-  const TWEAKS = { 'hide-promo': true, 'align-columns': true };
+  const VERSION = '0.3.5';
+  const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
+  const SETTINGS_ID = 'monit-toolkit-settings';
+  const PANEL_ID = 'monit-toolkit-panel';
+  // Every switchable feature. `on` is the default; the settings panel overrides it per address.
+  const FEATURES = [
+    { id: 'hide-promo', label: 'Hide M/Monit promotion', hint: 'Blanks the centre of the top bar.', on: true },
+    { id: 'align-columns', label: 'Align Status columns', hint: 'Gives every overview table the same first-column width.', on: true },
+  ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
   if (window.top !== window.self ||
@@ -216,9 +223,97 @@
       color: var(--md-text);
     }
     #${BUTTON_ID}:focus-visible { outline: 2px solid var(--md-focus, #356eb1); outline-offset: 2px; }
+    /* Settings button and panel: fixed bottom-right, quiet until used, readable in both themes. */
+    #${SETTINGS_ID} {
+      appearance: none;
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      z-index: 2147483000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      width: 32px;
+      height: 32px;
+      margin: 0;
+      padding: 0;
+      border: 1px solid #68788a;
+      border-radius: 50%;
+      background: #f2f5f8;
+      color: #243142;
+      cursor: pointer;
+      opacity: .6;
+    }
+    #${SETTINGS_ID}:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; }
+    #${SETTINGS_ID}:focus-visible { outline: 2px solid var(--md-focus, #356eb1); outline-offset: 2px; }
+    #${SETTINGS_ID} svg { display: block; width: 18px; height: 18px; fill: currentColor; }
+    #${PANEL_ID} {
+      position: fixed;
+      right: 12px;
+      bottom: 52px;
+      z-index: 2147483000;
+      box-sizing: border-box;
+      width: 320px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 64px);
+      overflow: auto;
+      margin: 0;
+      padding: 12px 14px;
+      border: 1px solid #68788a;
+      border-radius: 8px;
+      background: #fff;
+      color: #243142;
+      font: 13px/1.4 system-ui, sans-serif;
+      text-align: left;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
+    }
+    #${PANEL_ID}[hidden] { display: none; }
+    #${PANEL_ID} .mt-title { margin-bottom: 4px; font-size: 14px; }
+    #${PANEL_ID} .mt-title span { margin-left: 6px; font-weight: 400; opacity: .75; }
+    #${PANEL_ID} label { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; cursor: pointer; }
+    #${PANEL_ID} input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 2px 0 0; }
+    #${PANEL_ID} .mt-name { display: block; font-weight: 600; }
+    #${PANEL_ID} .mt-hint { display: block; font-size: 11.5px; color: #4b5867; }
+    #${PANEL_ID} button {
+      appearance: none;
+      margin: 4px 0 0;
+      padding: 5px 10px;
+      border: 1px solid #68788a;
+      border-radius: 5px;
+      background: #f2f5f8;
+      color: #243142;
+      font: 600 12px/1.4 system-ui, sans-serif;
+      cursor: pointer;
+    }
+    html[${ATTR}="dark"] :is(#${SETTINGS_ID}, #${PANEL_ID} button) {
+      background: var(--md-raised);
+      color: var(--md-text);
+      border-color: var(--md-border);
+    }
+    html[${ATTR}="dark"] #${PANEL_ID} {
+      background: var(--md-surface);
+      color: var(--md-text);
+      border-color: var(--md-border);
+    }
+    html[${ATTR}="dark"] #${PANEL_ID} .mt-hint { color: var(--md-muted); }
+    #${PANEL_ID} :focus-visible { outline: 2px solid var(--md-focus, #356eb1); outline-offset: 2px; }
+    @media print { #${SETTINGS_ID}, #${PANEL_ID} { display: none !important; } }
   `;
 
   const valid = value => value === 'light' || value === 'dark';
+  const defaults = () => Object.fromEntries(FEATURES.map(f => [f.id, f.on]));
+  // Start from the defaults; take only known ids with boolean values. Anything else is ignored.
+  const readSettings = () => {
+    const result = defaults();
+    try {
+      const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+      if (stored && typeof stored === 'object' && !Array.isArray(stored))
+        for (const { id } of FEATURES) if (typeof stored[id] === 'boolean') result[id] = stored[id];
+    } catch { /* Missing, blocked or corrupt: defaults. */ }
+    return result;
+  };
+  let settings = readSettings();
   let theme = DEFAULT_THEME;
   let known = false; // A stored value means this address was recognised as Monit before.
   try {
@@ -232,13 +327,19 @@
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = css;
-  const tweaks = Object.keys(TWEAKS).filter(name => TWEAKS[name]).join(' ');
+
+  // The attribute lists the switched-on features; absent when none is on.
+  const applyTweaks = () => {
+    const on = FEATURES.filter(f => settings[f.id]).map(f => f.id).join(' ');
+    if (on) document.documentElement.setAttribute(TWEAK_ATTR, on);
+    else document.documentElement.removeAttribute(TWEAK_ATTR);
+  };
 
   // Idempotent. Appends to <html>: <head> may not exist yet.
   const install = () => {
     const root = document.documentElement;
     root.setAttribute(ATTR, theme);
-    if (tweaks) root.setAttribute(TWEAK_ATTR, tweaks);
+    applyTweaks();
     if (!style.isConnected) root.append(style);
   };
   const uninstall = () => {
@@ -282,15 +383,91 @@
     button.textContent = 'Dark mode';
     button.setAttribute('aria-label', 'Dark mode');
 
+    const make = (tag, props, ...kids) => {
+      const el = Object.assign(document.createElement(tag), props);
+      el.append(...kids);
+      return el;
+    };
+    const row = (setting, label, hint) => {
+      const input = make('input', { type: 'checkbox' });
+      input.dataset.setting = setting;
+      return make('label', {}, input, make('span', {},
+        make('span', { className: 'mt-name', textContent: label }),
+        make('span', { className: 'mt-hint', textContent: hint })));
+    };
+    const themeRow = row('theme', 'Dark mode', 'The same switch as the button in the top bar.');
+    const featureRows = FEATURES.map(f => row(f.id, f.label, f.hint));
+    const reset = make('button', { type: 'button', textContent: 'Reset to defaults' });
+    const panel = make('div', { id: PANEL_ID, hidden: true },
+      make('div', { className: 'mt-title' }, make('strong', { textContent: 'Monit Toolkit' }),
+        make('span', { className: 'mt-version', textContent: VERSION })),
+      themeRow, ...featureRows, reset);
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Monit Toolkit settings');
+    const box = setting => panel.querySelector('input[data-setting="' + setting + '"]');
+
+    // Gear outline: eight trapezoid teeth around a hole, drawn here so no image is fetched.
+    const ns = 'http://www.w3.org/2000/svg';
+    const gear = document.createElementNS(ns, 'svg');
+    const outline = document.createElementNS(ns, 'path');
+    const points = [];
+    for (let i = 0; i < 8; i++) for (const [deg, r] of [[-9, 7.4], [-6, 10], [6, 10], [9, 7.4]]) {
+      const t = (i * 45 + deg) * Math.PI / 180;
+      points.push((12 + r * Math.sin(t)).toFixed(2) + ' ' + (12 - r * Math.cos(t)).toFixed(2));
+    }
+    outline.setAttribute('d', 'M' + points.join('L') + 'ZM12 8.6a3.4 3.4 0 1 0 0 6.8a3.4 3.4 0 1 0 0-6.8Z');
+    outline.setAttribute('fill-rule', 'evenodd');
+    gear.setAttribute('viewBox', '0 0 24 24');
+    gear.setAttribute('aria-hidden', 'true');
+    gear.setAttribute('focusable', 'false');
+    gear.append(outline);
+    const opener = make('button', { type: 'button', id: SETTINGS_ID, title: 'Monit Toolkit settings' }, gear);
+    opener.setAttribute('aria-label', 'Monit Toolkit settings');
+    opener.setAttribute('aria-haspopup', 'dialog');
+    opener.setAttribute('aria-controls', PANEL_ID);
+    opener.setAttribute('aria-expanded', 'false');
+
+    // One place keeps the top-bar button and the panel checkboxes in step.
     const apply = () => {
       document.documentElement.setAttribute(ATTR, theme);
       button.setAttribute('aria-pressed', String(theme === 'dark'));
       button.title = theme === 'dark' ? 'Switch to native light theme' : 'Switch to dark theme';
+      box('theme').checked = theme === 'dark';
+      for (const f of FEATURES) box(f.id).checked = settings[f.id];
     };
-    button.addEventListener('click', () => {
-      theme = theme === 'dark' ? 'light' : 'dark';
+    const setTheme = value => {
+      theme = value;
       apply();
       try { localStorage.setItem(KEY, theme); } catch { /* No storage available. */ }
+    };
+    const setOpen = open => {
+      panel.hidden = !open;
+      opener.setAttribute('aria-expanded', String(open));
+    };
+    button.addEventListener('click', () => setTheme(theme === 'dark' ? 'light' : 'dark'));
+    box('theme').addEventListener('change', event => setTheme(event.target.checked ? 'dark' : 'light'));
+    for (const f of FEATURES) box(f.id).addEventListener('change', event => {
+      settings[f.id] = event.target.checked;
+      applyTweaks();
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* No storage. */ }
+    });
+    reset.addEventListener('click', () => {
+      settings = defaults();
+      applyTweaks();
+      try { localStorage.removeItem(SETTINGS_KEY); } catch { /* No storage. */ }
+      setTheme(DEFAULT_THEME);
+    });
+    opener.addEventListener('click', () => {
+      setOpen(panel.hidden);
+      if (!panel.hidden) panel.querySelector('input').focus();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || panel.hidden) return;
+      setOpen(false);
+      opener.focus();
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!panel.hidden && !panel.contains(event.target) && !opener.contains(event.target)) setOpen(false);
     });
 
     // Append only our own control; do not replace native DOM or intercept events.
@@ -299,6 +476,7 @@
     const host = navParagraph || navCell;
     if (host) host.append(button);
     else document.body.prepend(button);
+    document.body.append(opener, panel);
     apply();
     // Marks this address as known for the next load. Also carries a legacy choice forward.
     try { if (!valid(localStorage.getItem(KEY))) localStorage.setItem(KEY, theme); } catch { /* No storage. */ }

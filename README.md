@@ -1,8 +1,8 @@
 # Monit Toolkit
 
-**Version 0.3.4**
+**Version 0.3.5**
 
-Monit Toolkit refines the native Monit web interface with one dependency-free userscript. It adds a dark mode that makes service status colors, tables, and logs easier to read, plus a few small layout tweaks (see Customization). In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
+Monit Toolkit refines the native Monit web interface with one dependency-free userscript. It adds a dark mode that makes service status colors, tables, and logs easier to read, plus a few small layout tweaks (see Customization), all switchable from a settings panel on the page. In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
 
 ## Installation
 
@@ -10,6 +10,8 @@ Monit Toolkit refines the native Monit web interface with one dependency-free us
 2. Create a new userscript in one manager, replace the template with the entire contents of `monit-toolkit.user.js`, save it and enable it. Enable browser-level userscript execution if your manager requires it.
 3. Open your Monit dashboard and authenticate normally. The script runs on any address with port 2812, over HTTP or HTTPS. For a different port or a reverse-proxied address, add that address as a custom include/match rule for the script in the userscript manager's per-script settings, or edit the `@include` lines. The script decides whether to act from Monit's page structure, not from the address.
 4. Use **Dark mode** beside the version link, or at the top of About and native error pages. Tab to the button and press Space or Enter. Pressed means dark. Turning it off restores Monit's light colours with the toggle still available; the layout tweaks stay on.
+
+5. Use the gear button in the bottom-right corner of any Monit page to open the settings panel. It has a **Dark mode** checkbox (the same switch as the top-bar button; the two always agree), one checkbox for each layout tweak, and **Reset to defaults**. Switches apply at once and are remembered for that dashboard address. Press Escape, click outside the panel or press the gear again to close it. The gear is dimmed until hovered or focused, and is not printed.
 
 Dark is the default. Each page reads the origin-local preference, including on native refresh. With storage blocked, a selection lasts for the current page.
 
@@ -40,7 +42,7 @@ Edit the centralized `--md-*` CSS variables in the userscript manager, then save
 
 ### Layout tweaks
 
-Layout tweaks are independent of the theme: they apply in dark and light mode, and the Dark mode button never turns them off. They are listed in `TWEAKS` near the top of the script. Set a tweak to `false` there, save and reload to turn it off.
+Layout tweaks are independent of the theme: they apply in dark and light mode, and the Dark mode button never turns them off. They are listed in the `FEATURES` table near the top of the script, each with an id, a label, a description and a default (`on`). Those entries are the defaults; the settings panel overrides them per dashboard address. To change a default for everyone, edit `on` there, save and reload; an address that has its own saved switch keeps it until you press Reset to defaults in the panel.
 
 | Tweak | What it does |
 |---|---|
@@ -51,9 +53,9 @@ Change `DEFAULT_THEME` to `light` to make the native theme the default for new p
 
 ## Privacy and removal
 
-The script activates only in a top-level HTML document that has Monit's own structure, with no privileged grants. It adds a stylesheet and a button. It makes no requests and uses system fonts. Native navigation, authentication, service forms, log content and refresh metadata remain under Monit's control. The only stored value is `dark` or `light` under `monit-toolkit.theme.v1`. It is written on the first recognised load, and again whenever you press the button; its presence is how the script knows an address is Monit's. The earlier key `sentinel01.monit-dark.theme.v1` is read, never written, so an existing choice carries over to the current key on first load. Removing the current key resets your choice and costs one white flash on the next load.
+The script activates only in a top-level HTML document that has Monit's own structure, with no privileged grants. It adds a stylesheet, the Dark mode button, the settings button and the settings panel. It makes no requests and uses system fonts. Native navigation, authentication, service forms, log content and refresh metadata remain under Monit's control. The only stored value is `dark` or `light` under `monit-toolkit.theme.v1`. It is written on the first recognised load, and again whenever you press the button; its presence is how the script knows an address is Monit's. The earlier key `sentinel01.monit-dark.theme.v1` is read, never written, so an existing choice carries over to the current key on first load. Removing the current key resets your choice and costs one white flash on the next load. A second key, `monit-toolkit.settings.v1`, holds the on/off switches of the layout tweaks (a small JSON object of feature id to true or false) and nothing else; it is written only when you use a switch. Anything unreadable or unknown in it is ignored.
 
-To uninstall, disable or remove the script in the manager and reload. To reset the preference, remove only that key from the dashboard origin's local storage.
+To uninstall, disable or remove the script in the manager and reload. To reset your choices, press **Reset to defaults** in the settings panel (it removes the settings key and sets the theme back to dark), or remove the keys `monit-toolkit.theme.v1` and `monit-toolkit.settings.v1` from the dashboard origin's local storage.
 
 ## Compatibility and validation
 
@@ -73,7 +75,11 @@ On 2026-12-10 the v0.3.3 `node --check` and offline Chrome suite passed with Chr
 
 On 2026-12-10 the v0.3.4 `node --check` and offline Chrome suite passed with Chrome for Testing. The suite records what the script had applied by the time the page body exists: nothing on the first load of a fresh address or with storage blocked, and the theme attribute, tweak attribute and stylesheet on the next load (dark or stored light). On a known address it checked that a ping reply, lookalike pages and a page with a frame end with no stylesheet, attributes or button, and that plain-text and XML responses stay unthemed. It confirmed that a choice stored only under the earlier key is copied to the current key on first load while the earlier key is kept. Earlier checks (refresh, frames, duplicate injection, keyboard, hover, blocked storage, several origins and a sub-path) still passed. Scratch copies without the early phase, and without the not-Monit cleanup, made the matching assertions fail. The suite cannot show real painting or userscript-manager timing. Userscript managers and live dashboards were not exercised.
 
+On 2026-12-10 the v0.3.5 `node --check` and offline Chrome suite passed with Chrome for Testing. The suite checked, on all seven synthetic layouts, one settings button in the bottom-right corner and one hidden panel; opening by mouse and by Tab and Enter with focus on the first checkbox; closing by Escape (focus back on the button), a second click and a press elsewhere; switches applying at once and persisting, with a switched-off feature absent from the early state on the next load; the Dark mode checkbox and top-bar button staying in step both ways; Reset to defaults; corrupt stored settings; blocked storage; the open panel inside a 375px viewport and scrolling inside itself in a short window; the panel's version matching the script's `@version`; and no button or panel on lookalike pages, a ping reply or inside a frame. Scratch copies in which the early phase ignored stored settings, the panel's Dark mode checkbox left the top-bar button unchanged, Escape did nothing, or the settings reader accepted non-boolean values each made a matching assertion fail. Userscript managers, real dashboards, real painting and Monit's automatic refresh on a live page were not exercised.
+
 ### Remaining acceptance checks
+
+- On the live dashboard, confirm the settings button does not cover footer links or table content at the usual window size, that the panel is readable in dark and light mode, and that a switched-off feature stays off across Monit's automatic refresh.
 
 - Watch several refresh cycles on the live dashboard in Firefox with Violentmonkey, and in Tampermonkey, to confirm there is no white flash. Whether a manager injects before the first paint depends on the browser and the manager, and this suite cannot show it.
 - Confirm on the live dashboard that the promo is hidden, that Status lines up across System, Program, Filesystem and Host at desktop width, and that 200px suits the real service names.

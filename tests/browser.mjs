@@ -12,6 +12,8 @@ const origin = 'https://monit.example.test:2812';
 const pref = 'monit-toolkit.theme.v1';
 const legacyPref = 'sentinel01.monit-dark.theme.v1';
 const legacyOrigin = 'http://legacy.example.test:2812';
+const settingsOrigin = 'https://settings.example.test:2812'; // Dedicated origin: the settings tests own its storage.
+const settingsKey = 'monit-toolkit.settings.v1';
 const button = 'document.querySelector("#monit-toolkit-toggle")';
 const pages = new Map();
 for (const [path, fixture] of Object.entries({
@@ -50,7 +52,7 @@ const requests = [];
 const expectedDocuments = [];
 const failures = [];
 const otherOrigins = ['http://192.0.2.10:2812', 'https://dashboard.example.test'];
-const allowedOrigins = new Set([origin, legacyOrigin, ...otherOrigins]);
+const allowedOrigins = new Set([origin, legacyOrigin, settingsOrigin, ...otherOrigins]);
 function command(method, params = {}, session = sessionId) {
   const id = ++nextId;
   return new Promise((resolve, reject) => {
@@ -141,7 +143,26 @@ const applied = theme => ({ theme, tweaks: bothTweaks, style: true });
 const earlyState = () => evaluate('window.earlyState');
 const bare = () => evaluate('document.documentElement.attributes.length === 0 && ' +
   'document.getElementById("monit-toolkit-style") === null && ' +
-  'document.querySelector("#monit-toolkit-toggle") === null');
+  'document.querySelector("#monit-toolkit-toggle, #monit-toolkit-settings, #monit-toolkit-panel") === null');
+const opener = 'document.querySelector("#monit-toolkit-settings")';
+const panel = 'document.querySelector("#monit-toolkit-panel")';
+const box = setting => 'document.querySelector("#monit-toolkit-panel input[data-setting=\\"' + setting + '\\"]")';
+const promo = '#nav td:nth-child(2)';
+const stored = name => evaluate('localStorage.getItem(' + JSON.stringify(name) + ')');
+const storedSettings = async () => JSON.parse(await stored(settingsKey));
+// A real mouse click (move, press, release) at the middle of the element.
+async function click(selector) {
+  const { x, y } = await evaluate(`(() => {
+    const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+    await command('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+}
+const panelOpen = () => evaluate(opener + '.getAttribute("aria-expanded") === "true" && !' + panel + '.hidden && ' +
+  'getComputedStyle(' + panel + ').display !== "none"');
+const panelClosed = () => evaluate(opener + '.getAttribute("aria-expanded") === "false" && ' + panel + '.hidden');
+const focused = element => evaluate('document.activeElement === ' + element);
 // Layout tweaks must hold in whichever theme is showing.
 async function tweakChecks(label) {
   assert.equal(await style('#nav td:nth-child(2)', 'visibility'), 'hidden', label + ' promo');
@@ -159,7 +180,7 @@ async function tweakChecks(label) {
   await command('Emulation.clearDeviceMetricsOverride');
   await until('innerWidth !== 375'); // Let the viewport settle before the next measurement.
 }
-const timer = setTimeout(() => chrome.kill(), 45000);
+const timer = setTimeout(() => chrome.kill(), 90000);
 try {
   const { targetInfos } = await command('Target.getTargets');
   const targetId = targetInfos.find(t => t.type === 'page').targetId;
@@ -202,7 +223,18 @@ try {
     assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
     assert.equal(await evaluate(button + '.form'), null, path);
     assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'hide-promo align-columns', path);
+    // Settings button: one, in the bottom-right corner; panel: one, hidden, wired to the button.
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-settings").length'), 1, path);
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel").length'), 1, path);
+    assert.equal(await panelClosed(), true, path);
+    assert.equal(await evaluate(opener + '.getAttribute("aria-controls") === ' + panel + '.id && ' +
+      opener + '.getAttribute("aria-haspopup") === "dialog" && ' + opener + '.type === "button" && ' + opener + '.form === null && ' +
+      opener + '.getAttribute("aria-label") === "Monit Toolkit settings" && ' + panel + '.getAttribute("role") === "dialog"'), true, path);
+    const corner = await evaluate('(() => { const r = ' + opener + '.getBoundingClientRect(); return { right: innerWidth - r.right, bottom: innerHeight - r.bottom, size: r.width }; })()');
+    assert.ok(corner.right >= 8 && corner.right <= 30 && corner.bottom >= 8 && corner.bottom <= 16 && corner.size > 16, path + ' corner ' + JSON.stringify(corner));
+    assert.equal(await evaluate('getComputedStyle(' + opener + ').position + document.querySelectorAll("#monit-toolkit-settings svg").length'), 'fixed1', path);
     await evaluate(source);
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-settings, #monit-toolkit-panel").length'), 2, path);
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-toggle").length'), 1);
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-style").length'), 1);
     if (path === '/') {
@@ -273,6 +305,14 @@ try {
   assert.equal(await evaluate(pressed), 'true');
   await evaluate(button + '.click()');
   assert.equal(await evaluate(pressed), 'false');
+  // Blocked storage: the panel still opens and a switch works for this page.
+  await evaluate(opener + '.click()');
+  assert.equal(await panelOpen(), true);
+  await evaluate(box('hide-promo') + '.click()');
+  assert.equal(await style(promo, 'visibility'), 'visible');
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns');
+  await evaluate(box('theme') + '.click()');
+  assert.equal(await evaluate(pressed), 'true');
   for (const site of otherOrigins) {
     await visit('/', site);
     assert.deepEqual(await earlyState(), none, site); // Fresh origin.
@@ -300,11 +340,142 @@ try {
   await visit('/', legacyOrigin);
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
+  // Settings panel, on its own origin so its storage starts empty.
+  const mapOf = (promoOn, alignOn) => ({ 'hide-promo': promoOn, 'align-columns': alignOn });
+  await visit('/', settingsOrigin);
+  assert.deepEqual(await earlyState(), none); // Fresh origin.
+  assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
+  assert.equal(await panelClosed(), true);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue');
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 3);
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel button").type + document.querySelector("#monit-toolkit-panel button").textContent'), 'buttonReset to defaults');
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel form, #monit-toolkit-panel a, #monit-toolkit-panel textarea").length'), 0);
+  const metaVersion = source.match(/^\/\/ @version\s+(\S+)$/m)[1];
+  assert.equal(source.match(/const VERSION = '([^']+)'/)[1], metaVersion);
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel .mt-version").textContent'), metaVersion);
+  // Mouse: click opens with focus on the first checkbox; Escape closes and returns focus to the button.
+  await click('#monit-toolkit-settings');
+  assert.equal(await panelOpen(), true);
+  assert.equal(await focused(box('theme')), true);
+  await key('Escape', 'Escape', 27);
+  assert.equal(await panelClosed(), true);
+  assert.equal(await focused(opener), true);
+  // A second click on the button closes it; a pointer press elsewhere closes it too.
+  await click('#monit-toolkit-settings');
+  assert.equal(await panelOpen(), true);
+  await click('#monit-toolkit-settings');
+  assert.equal(await panelClosed(), true);
+  await click('#monit-toolkit-settings');
+  assert.equal(await panelOpen(), true);
+  await click('#monit-toolkit-panel .mt-title'); // Inside the panel: stays open.
+  assert.equal(await panelOpen(), true);
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await command('Input.dispatchMouseEvent', { type, x: 2, y: 2, button: 'left', clickCount: 1 });
+  assert.equal(await panelClosed(), true);
+  // Keyboard alone: Tab to the button, Enter opens, Tab to the next checkbox, Space switches it.
+  await evaluate('document.activeElement.blur()');
+  for (let i = 0; i < 80 && !(await focused(opener)); i++) await key('Tab', 'Tab', 9);
+  assert.equal(await focused(opener), true);
+  assert.equal(await style('#monit-toolkit-settings', 'outlineStyle'), 'solid');
+  await key('Enter', 'Enter', 13);
+  assert.equal(await panelOpen(), true);
+  assert.equal(await focused(box('theme')), true);
+  await key('Tab', 'Tab', 9);
+  assert.equal(await focused(box('hide-promo')), true);
+  assert.equal(await style(promo, 'visibility'), 'hidden');
+  await key(' ', 'Space', 32);
+  assert.equal(await evaluate(box('hide-promo') + '.checked'), false);
+  assert.equal(await style(promo, 'visibility'), 'visible'); // Applied at once.
+  assert.equal(await style('#nav td:first-child', 'visibility'), 'visible');
+  assert.deepEqual(await storedSettings(), mapOf(false, true));
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns');
+  assert.equal(await stored(pref), 'dark'); // The theme key is untouched by feature switches.
+  // Next load: the switched-off feature never flashes on.
+  await visit('/', settingsOrigin);
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'align-columns', style: true });
+  assert.equal(await style(promo, 'visibility'), 'visible');
+  assert.equal(await evaluate(box('hide-promo') + '.checked'), false);
+  assert.equal(await evaluate(box('align-columns') + '.checked'), true);
+  await evaluate(box('hide-promo') + '.click()'); // Back on.
+  assert.equal(await style(promo, 'visibility'), 'hidden');
+  assert.deepEqual(await storedSettings(), mapOf(true, true));
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), bothTweaks);
+  // Both off: the attribute disappears and the next load applies none.
+  await evaluate(box('hide-promo') + '.click()');
+  await evaluate(box('align-columns') + '.click()');
+  assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
+  assert.deepEqual(await storedSettings(), mapOf(false, false));
+  await visit('/', settingsOrigin);
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: null, style: true });
+  assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
+  assert.equal(await style(promo, 'visibility'), 'visible');
+  // Dark mode checkbox and top-bar button stay in step, both directions.
+  const inStep = async dark => {
+    assert.equal(await evaluate(box('theme') + '.checked'), dark);
+    assert.equal(await evaluate(pressed), String(dark));
+    assert.equal(await stored(pref), dark ? 'dark' : 'light');
+    assert.equal(await style('body', 'backgroundColor'), dark ? 'rgb(17, 20, 24)' : 'rgb(255, 255, 255)');
+  };
+  await inStep(true);
+  await evaluate(box('theme') + '.click()'); await inStep(false); // Panel to top bar.
+  await evaluate(button + '.click()'); await inStep(true); // Top bar to panel.
+  await evaluate(button + '.click()'); await inStep(false);
+  await evaluate(box('theme') + '.click()'); await inStep(true);
+  // The panel is readable in both themes: text differs from its own background.
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') await evaluate(button + '.click()');
+    await evaluate(opener + '.click()');
+    const [bg, fg, hint] = await evaluate('(() => { const s = getComputedStyle(' + panel + '); return [s.backgroundColor, s.color, getComputedStyle(' + panel + '.querySelector(".mt-hint")).color]; })()');
+    assert.notEqual(bg, fg, theme);
+    assert.equal(bg, theme === 'dark' ? 'rgb(25, 30, 37)' : 'rgb(255, 255, 255)', theme);
+    assert.notEqual(bg, hint, theme);
+    await evaluate(opener + '.click()');
+    if (theme === 'light') await evaluate(button + '.click()');
+  }
+  await inStep(true);
+  // Reset to defaults: features back on, settings key removed, dark again, address still known.
+  await evaluate(box('theme') + '.click()');
+  await evaluate(opener + '.click()');
+  await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
+  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked'), true);
+  assert.equal(await stored(settingsKey), null);
+  await inStep(true);
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), bothTweaks);
+  assert.equal(await style(promo, 'visibility'), 'hidden');
+  await visit('/', settingsOrigin);
+  assert.deepEqual(await earlyState(), applied('dark'));
+  // Narrow viewport: the open panel stays inside it, and scrolls inside itself when the window is short.
+  await evaluate(opener + '.click()');
+  await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false });
+  await until('innerWidth === 375');
+  const narrow = await evaluate('(() => { const r = ' + panel + '.getBoundingClientRect(); return { left: r.left, right: r.right, width: innerWidth }; })()');
+  assert.ok(narrow.left >= 0 && narrow.right <= narrow.width, 'narrow panel ' + JSON.stringify(narrow));
+  await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 200, deviceScaleFactor: 1, mobile: false });
+  await until('innerHeight === 200');
+  assert.equal(await evaluate('(() => { const r = ' + panel + '.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && ' +
+    panel + '.scrollHeight > ' + panel + '.clientHeight && getComputedStyle(' + panel + ').overflowY === "auto"; })()'), true);
+  await command('Emulation.clearDeviceMetricsOverride');
+  await until('innerWidth !== 375');
+  // Corrupt or foreign settings load as defaults, without an exception; known ids with booleans still count.
+  for (const [raw, tweaks] of [
+    ['not json', bothTweaks], ['[]', bothTweaks], ['null', bothTweaks], ['{"hide-promo":"no","unknown":true}', bothTweaks],
+    ['{"hide-promo":0,"align-columns":null}', bothTweaks], ['{"hide-promo":false,"unknown":true}', 'align-columns'],
+  ]) {
+    await evaluate('localStorage.setItem(' + JSON.stringify(settingsKey) + ', ' + JSON.stringify(raw) + ')');
+    await visit('/', settingsOrigin);
+    assert.deepEqual(await earlyState(), { theme: 'dark', tweaks, style: true }, raw);
+    assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), tweaks, raw);
+    assert.equal(await evaluate(box('hide-promo') + '.checked'), tweaks === bothTweaks, raw);
+    assert.equal(await evaluate(box('align-columns') + '.checked'), true, raw);
+  }
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
   for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error']) {
     await visit(path);
     assert.deepEqual(await earlyState(), applied('light'), path);
     assert.equal(await evaluate(button), null, path);
+    assert.equal(await evaluate(opener), null, path);
+    assert.equal(await evaluate(panel), null, path);
     assert.equal(await bare(), true, path);
   }
   // Non-HTML responses are never touched at all.
@@ -321,9 +492,10 @@ try {
   await until('document.querySelector("iframe").contentDocument?.querySelector("#nav")');
   await evaluate('document.querySelector("iframe").contentWindow.eval(' + JSON.stringify(source) + ')');
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("button")'), null);
+  assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks.');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks.');
 } finally {
   clearTimeout(timer);
   chrome.kill();

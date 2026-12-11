@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.5] — 2026-12-10
+
+- New settings panel. A small gear button sits in the bottom-right corner of every Monit page. It opens a panel with a Dark mode checkbox (the same switch as the top-bar button, always in step with it), one checkbox for each layout tweak, and a Reset to defaults button. Escape or a click elsewhere closes it.
+- Switches apply at once, without a reload, and are remembered per dashboard address under a second key, `monit-toolkit.settings.v1` (on/off switches only). A feature you switch off stays off before the page is drawn, so it does not flash on at refresh. Corrupt or unknown stored settings are ignored and the defaults apply.
+- The hard-coded `TWEAKS` list is replaced by a `FEATURES` table at the top of the script: name, label, description and default for each feature. The panel overrides these defaults per address. Reset to defaults also puts the theme back to dark and removes the settings key.
+- The panel shows the toolkit version. With storage blocked, the panel and its switches work for the current page only.
+- Offline tests now cover the button and panel on all seven layouts, mouse and keyboard use, immediate and persisted switches, early application on reload, Dark mode checkbox and button staying in step, reset, corrupt and blocked storage, a 375px viewport, and absence on non-Monit pages and in frames.
+
 ## [0.3.4] — 2026-12-10
 
 - No more white flash on the periodic refresh. The script now starts before the page is drawn. On a dashboard it has seen before, it sets the theme and layout tweaks straight away, so the refreshed page is dark from its first frame.
