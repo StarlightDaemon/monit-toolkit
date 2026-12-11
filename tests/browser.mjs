@@ -63,12 +63,18 @@ pages.set('/log-off', pages.get('/_viewlog').replace(/<form>[\s\S]*?<\/form>/, '
 variant('/pending', [['<span class="green-text">OK</span></td><td>check passed', '<span class="green-text">OK</span> - restart pending</td><td>check passed']]);
 pages.set('/other-only', pages.get('/one').replace(okSpan, '<span>Waiting</span>')); // A table whose only status has no colour class.
 variant('/runtime-empty', [['<a href="_runtime">Runtime</a>', '<a href="_runtime"></a>']]);
+// confirm-actions variants: read-only users get no #buttons table; a stop form outside #buttons; a lookalike with a #buttons stop form.
+const stopForm = '<form method="POST" action="sample-worker"><input type="hidden" name="securitytoken" value="fixture-only"><input type="hidden" name="action" value="stop"><input type="submit" value="Stop outside"></form>';
+pages.set('/svc-readonly', pages.get('/sample-worker').replace(/<table id="buttons">[\s\S]*?<\/table>/, ''));
+pages.set('/runtime-readonly', pages.get('/_runtime').replace(/<table id="buttons">[\s\S]*?<\/table>/, ''));
+pages.set('/svc-outside', pages.get('/sample-worker').replace('<table id="buttons">', stopForm + '<table id="buttons">'));
 // Reverse-proxy sub-path.
 pages.set('/monit/', pages.get('/'));
 pages.set('/monit/_about', pages.get('/_about'));
 // Lookalikes that must stay untouched.
 pages.set('/lookalike-nav', '<html><head><title>Docs</title></head><body><div id="main"><table id="nav"><tr><td><p class="right"><a href="_about">About us</a></p></td></tr></table></div></body></html>');
 pages.set('/lookalike-about', pages.get('/_about'));
+pages.set('/lookalike-buttons', pages.get('/lookalike-nav').replace('</table>', '</table><table id="buttons"><tr><td>' + stopForm.replace('"sample-worker"', '"/sample-worker"') + '</td></tr></table>'));
 pages.set('/other/_about', pages.get('/_about').replace('monit 6.1.0', 'nginx 1.0'));
 pages.set('/lookalike-error', pages.get('/missing').replace('>Monit</font>', '>nginx</font>'));
 const profile = await mkdtemp(join(tmpdir(), 'mt-chrome-'));
@@ -84,6 +90,10 @@ let nextId = 0;
 let sessionId;
 let buffer = '';
 const requests = [];
+const posts = []; // Every POST that reached the server: { path, body }.
+const dialogs = []; // Every JavaScript dialog the page opened: { type, message }.
+let dialogAnswer = false; // What the next dialog is answered with.
+const postedPage = '<!doctype html><title>posted</title><p>posted</p>'; // The harmless answer to a POST.
 const expectedDocuments = [];
 const failures = [];
 const otherOrigins = ['http://192.0.2.10:2812', 'https://dashboard.example.test'];
@@ -100,9 +110,15 @@ async function respond(event) {
   const url = new URL(request.url);
   const icon = url.pathname === '/favicon.ico' && resourceType === 'Other';
   const document = pages.has(url.pathname) && resourceType === 'Document';
-  if (!allowedOrigins.has(url.origin) || request.method !== 'GET' || !(icon || document)) {
+  const post = request.method === 'POST' && document; // A form submission to a fixture address.
+  if (!allowedOrigins.has(url.origin) || !(post || (request.method === 'GET' && (icon || document)))) {
     failures.push('Unexpected fixture request: ' + request.method + ' ' + request.url);
     return command('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+  }
+  if (post) {
+    posts.push({ path: url.pathname, body: request.postData });
+    return command('Fetch.fulfillRequest', { requestId, responseCode: 200,
+      responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }], body: Buffer.from(postedPage).toString('base64') });
   }
   if (document) requests.push(request.url);
   const type = { '/plain': 'text/plain', '/xml': 'text/xml' }[url.pathname] || 'text/html';
@@ -126,6 +142,9 @@ chrome.stdio[4].on('data', chunk => {
       else call.resolve(message.result);
     } else if (message.method === 'Fetch.requestPaused') {
       respond(message.params).catch(error => failures.push(error.message));
+    } else if (message.method === 'Page.javascriptDialogOpening') {
+      dialogs.push({ type: message.params.type, message: message.params.message });
+      command('Page.handleJavaScriptDialog', { accept: dialogAnswer }).catch(error => failures.push(error.message));
     } else if (message.method === 'Runtime.exceptionThrown') {
       failures.push(message.params.exceptionDetails.exception?.description || 'Browser exception');
     }
@@ -153,6 +172,7 @@ async function until(expression) {
 async function visit(path, site = origin) {
   const url = site + path;
   expectedDocuments.push(url);
+  await evaluate('window.fixtureReady = false'); // A visit to the address already showing must wait for its own load.
   await command('Page.navigate', { url });
   await until('location.href === ' + JSON.stringify(url) + ' && window.fixtureReady');
 }
@@ -180,8 +200,8 @@ function nativeSnapshot() {
   return Array.from(document.querySelectorAll(selectors)).filter(el => !el.closest('[data-monit-toolkit]')).map(el => el.outerHTML).join('\n');
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
-const defaultTweaks = 'hide-promo align-columns status-pills content-width tab-status status-summary log-tail';
-const compactTweaks = 'hide-promo align-columns status-pills content-width compact-rows tab-status status-summary log-tail'; // Feature order, not switch order.
+const defaultTweaks = 'hide-promo align-columns status-pills content-width tab-status status-summary log-tail confirm-actions';
+const compactTweaks = 'hide-promo align-columns status-pills content-width compact-rows tab-status status-summary log-tail confirm-actions'; // Feature order, not switch order.
 const tweaksWithout = (...ids) => defaultTweaks.split(' ').filter(id => !ids.includes(id)).join(' ');
 // What the early phase had done by the time <body> appeared.
 const none = { theme: null, tweaks: null, style: false };
@@ -419,6 +439,36 @@ async function compactChecks(label, theme, overview) {
   if (overview) assert.deepEqual(await shell(), shellBefore, label + ' banner, gaps and page height restored');
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
 }
+// confirm-actions. The submit button of the form whose hidden action field has this value, in Monit's #buttons table.
+const goes = action => '#buttons form:has(input[name="action"][value="' + action + '"]) input[type="submit"]';
+async function waitFor(check, what) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (check()) return;
+    await delay(30);
+  }
+  throw Error('Timed out waiting for ' + what);
+}
+// Presses a submit button with a real click. ask: the exact message of the one confirm dialog that must open, or null for no
+// dialog. answer: what that dialog is told. sent: the body of the one POST that must reach the server (to: its path), or null
+// when nothing may be sent and the page must stay where it is.
+async function pressSubmit(label, selector, { ask, answer = false, sent, to }) {
+  dialogAnswer = answer;
+  dialogs.length = 0;
+  posts.length = 0;
+  await evaluate('window.stay = 1; document.querySelector(' + JSON.stringify(selector) + ').scrollIntoView({ block: "center", inline: "center" })');
+  await click(selector);
+  await waitFor(() => dialogs.length || posts.length, label + ': a dialog or a request');
+  if (sent === null) await delay(300); // Long enough for a wrongly released submission to arrive.
+  else {
+    await waitFor(() => posts.length, label + ': the request');
+    await until('document.title === "posted"');
+    await delay(150);
+  }
+  assert.deepEqual(dialogs, ask === null ? [] : [{ type: 'confirm', message: ask }], label + ' dialog');
+  assert.deepEqual(posts, sent === null ? [] : [{ path: to, body: sent }], label + ' requests');
+  if (sent === null) assert.equal(await evaluate('window.stay === 1 && document.title !== "posted"'), true, label + ' stays on the page');
+}
+const bodyFor = action => 'securitytoken=fixture-only&action=' + action;
 const timer = setTimeout(() => chrome.kill(), 120000);
 try {
   const { targetInfos } = await command('Target.getTargets');
@@ -606,13 +656,13 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'problems-only': false, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
   assert.equal(await panelClosed(), true);
-  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse'); // Compact rows and Problems only are off by default.
-  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 10);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse'); // Compact rows and Problems only are off by default.
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 11);
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("compact-rows")'), false); // Not in the defaults.
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel button").type + document.querySelector("#monit-toolkit-panel button").textContent'), 'buttonReset to defaults');
   assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel form, #monit-toolkit-panel a, #monit-toolkit-panel textarea").length'), 0);
@@ -674,8 +724,9 @@ try {
   await evaluate(box('tab-status') + '.click()');
   await evaluate(box('status-summary') + '.click()');
   await evaluate(box('log-tail') + '.click()');
+  await evaluate(box('confirm-actions') + '.click()');
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
-  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false }));
+  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false, 'confirm-actions': false }));
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: null, style: true });
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
@@ -711,7 +762,7 @@ try {
   await evaluate(box('problems-only') + '.click()');
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows problems-only');
   await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
-  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked'), true);
+  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked && ' + box('confirm-actions') + '.checked'), true);
   assert.equal(await evaluate(box('compact-rows') + '.checked'), false); // Reset turns the off-by-default features back off.
   assert.equal(await evaluate(box('problems-only') + '.checked'), false);
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null);
@@ -1067,7 +1118,7 @@ try {
     assert.equal(await evaluate(box('content-width') + '.checked'), true, raw);
     assert.equal(await evaluate(box('compact-rows') + '.checked'), false, raw);
     assert.equal(await evaluate(box('problems-only') + '.checked'), false, raw);
-    assert.equal(await evaluate(box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked'), true, raw);
+    assert.equal(await evaluate(box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked && ' + box('confirm-actions') + '.checked'), true, raw);
   }
   // The off-by-default feature, switched on in stored settings, is on from the first paint.
   await evaluate('localStorage.setItem(' + JSON.stringify(settingsKey) + ', ' + JSON.stringify('{"compact-rows":true}') + ')');
@@ -1075,8 +1126,75 @@ try {
   assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: compactTweaks, style: true });
   assert.equal(await evaluate(box('compact-rows') + '.checked'), true);
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  // Confirm risky actions (default on). Real clicks on Monit's own submit buttons; the dialog is seen and answered over DevTools.
+  const svcAsks = [['stop', 'Stop sample-worker?'], ['restart', 'Restart sample-worker?'], ['unmonitor', 'Disable monitoring of sample-worker?']];
+  const buttonForms = fixture => evaluate('Array.from(document.querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n") === Array.from(new DOMParser().parseFromString(' +
+    JSON.stringify(pages.get(fixture)) + ', "text/html").querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n")');
+  await visit('/sample-worker');
+  assert.equal(await evaluate(box('confirm-actions') + '.checked'), true, 'on by default');
+  assert.equal(await buttonForms('/sample-worker'), true, 'service forms are as served');
+  assert.equal(await evaluate('document.querySelectorAll("#buttons form").length'), 5);
+  assert.equal(await evaluate('document.querySelector("[data-monit-toolkit]")'), null, 'nothing of ours is inserted');
+  for (const [action, message] of svcAsks) {
+    await visit('/sample-worker');
+    await pressSubmit(action + ' dismissed', goes(action), { ask: message, answer: false, sent: null });
+    assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, action + ' forms untouched after a dismissal');
+    assert.equal(await buttonForms('/sample-worker'), true, action + ' forms as served after a dismissal');
+    await pressSubmit(action + ' accepted', goes(action), { ask: message, answer: true, sent: bodyFor(action), to: '/sample-worker' });
+  }
+  for (const action of ['start', 'monitor']) { // Never asked.
+    await visit('/sample-worker');
+    await pressSubmit(action, goes(action), { ask: null, sent: bodyFor(action), to: '/sample-worker' });
+  }
+  // The Runtime page: only stopping the web page asks.
+  await visit('/_runtime');
+  assert.equal(await buttonForms('/_runtime'), true, 'runtime forms are as served');
+  const stopWeb = 'Stop the Monit web page? It cannot be started again from the browser.';
+  await pressSubmit('runtime stop dismissed', goes('stop'), { ask: stopWeb, answer: false, sent: null });
+  assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, 'runtime forms untouched after a dismissal');
+  await pressSubmit('runtime stop accepted', goes('stop'), { ask: stopWeb, answer: true, sent: bodyFor('stop'), to: '/_runtime' });
+  await visit('/_runtime');
+  await pressSubmit('runtime validate', goes('validate'), { ask: null, sent: bodyFor('validate'), to: '/_runtime' });
+  await visit('/_runtime');
+  await pressSubmit('runtime view log', '#buttons form[action="_viewlog"] input[type="submit"]', { ask: null, sent: 'securitytoken=fixture-only', to: '/_viewlog' });
+  // Read-only variants have no #buttons table: nothing to ask, nothing added.
+  for (const path of ['/svc-readonly', '/runtime-readonly']) {
+    await visit(path);
+    assert.equal(await evaluate('document.querySelector("#buttons, form")'), null, path);
+    assert.equal(await evaluate('document.querySelector("[data-monit-toolkit]")'), null, path + ' nothing of ours inserted');
+    assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
+  }
+  // A form outside #buttons with a hidden stop field is not ours to ask about.
+  await visit('/svc-outside');
+  await pressSubmit('form outside #buttons', 'input[value="Stop outside"]', { ask: null, sent: bodyFor('stop'), to: '/sample-worker' });
+  // A second injection adds no second listener: one click, one dialog (accepted, so a second listener would ask again).
+  await visit('/sample-worker');
+  await evaluate(source);
+  await pressSubmit('second injection', goes('restart'), { ask: 'Restart sample-worker?', answer: true, sent: bodyFor('restart'), to: '/sample-worker' });
+  // The panel switch: off at once (no reload, so the listener must really be gone), remembered, back on, reset.
+  await visit('/sample-worker', settingsOrigin);
+  assert.equal(await evaluate(box('confirm-actions') + '.checked'), true);
+  await evaluate(box('confirm-actions') + '.click()');
+  assert.equal((await storedSettings())['confirm-actions'], false);
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("confirm-actions")'), false);
+  await pressSubmit('switched off', goes('stop'), { ask: null, sent: bodyFor('stop'), to: '/sample-worker' });
+  await visit('/sample-worker', settingsOrigin);
+  assert.equal(await evaluate(box('confirm-actions') + '.checked'), false, 'stays off after a reload');
+  assert.equal((await earlyState()).tweaks.includes('confirm-actions'), false);
+  await pressSubmit('off after reload', goes('stop'), { ask: null, sent: bodyFor('stop'), to: '/sample-worker' });
+  await visit('/sample-worker', settingsOrigin);
+  assert.equal(await buttonForms('/sample-worker'), true, 'forms as served with the feature off');
+  await evaluate(box('confirm-actions') + '.click()'); // Back on: the dialog returns.
+  await pressSubmit('switched back on', goes('stop'), { ask: 'Stop sample-worker?', answer: false, sent: null });
+  await evaluate(box('confirm-actions') + '.click()');
+  assert.equal(await evaluate(box('confirm-actions') + '.checked'), false);
+  await evaluate('document.querySelector("#monit-toolkit-panel button").click()'); // Reset to defaults turns it back on.
+  assert.equal(await evaluate(box('confirm-actions') + '.checked'), true);
+  await pressSubmit('after reset', goes('stop'), { ask: 'Stop sample-worker?', answer: false, sent: null });
+  assert.equal(await stored(settingsKey), null);
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
-  for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error']) {
+  for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/lookalike-buttons']) {
     await visit(path);
     assert.deepEqual(await earlyState(), applied('light'), path);
     assert.equal(await evaluate(button), null, path);
@@ -1086,6 +1204,8 @@ try {
     assert.equal(await evaluate('document.title === window.titleBefore'), true, path + ' title untouched');
     assert.equal(await evaluate('document.querySelector("[data-monit-toolkit]")'), null, path + ' nothing of ours inserted');
   }
+  // A lookalike with a stop form in a #buttons table is not Monit: no dialog, the form submits.
+  await pressSubmit('lookalike', 'input[value="Stop outside"]', { ask: null, sent: bodyFor('stop'), to: '/sample-worker' });
   // Non-HTML responses are never touched at all.
   await visit('/plain');
   assert.deepEqual(await earlyState(), none);
@@ -1103,7 +1223,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

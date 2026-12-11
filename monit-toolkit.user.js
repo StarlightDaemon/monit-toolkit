@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.12
+// @version      0.3.13
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.12';
+  const VERSION = '0.3.13';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -40,6 +40,7 @@
     { id: 'tab-status', label: 'Status in tab title', hint: 'Shows how many services are not OK in the browser tab.', on: true, run: ctx => tabStatus(ctx) },
     { id: 'status-summary', label: 'Status summary', hint: 'One line under the banner with the count of services in each state.', on: true, run: () => statusSummary() },
     { id: 'log-tail', label: 'Log opens at newest', hint: 'Scrolls the log view to its last lines.', on: true, run: () => logTail() },
+    { id: 'confirm-actions', label: 'Confirm risky actions', hint: 'Asks before Stop, Restart, Disable monitoring or stopping the Monit web page.', on: true, run: ctx => confirmActions(ctx) },
     { id: 'problems-only', label: 'Problems only', hint: 'Hides services that are OK.', on: false, run: ctx => problemsOnly(ctx) },
   ];
 
@@ -546,6 +547,35 @@
     }
     if (title !== null) document.title = title;
     return () => { if (title !== null) document.title = original; };
+  };
+
+  // confirm-actions: the one feature that steps in front of Monit's own forms. A single capture-phase submit listener asks
+  // before the risky actions in table#buttons. "No" cancels the submission; "yes" does nothing, so the browser carries on with
+  // Monit's submission as it is. To decide, it reads the form's method and address and the value of its hidden action field; the token is never read, nothing is changed, and nothing is submitted here.
+  const confirmActions = ({ nav }) => {
+    const onSubmit = event => {
+      const form = event.target;
+      if (event.defaultPrevented || !(form instanceof HTMLFormElement) || !form.closest('#main table#buttons') ||
+          (form.getAttribute('method') || '').toLowerCase() !== 'post') return;
+      // A field named "action" shadows form.action, so read the attribute and look the field up in the form.
+      const field = form.querySelector('input[type="hidden"][name="action"]');
+      if (!field) return;
+      const value = field.value;
+      const path = address => { try { return new URL(address ?? '', location.href).pathname; } catch { return ''; } };
+      const runtime = '/_runtime';
+      let message = null;
+      if (path(location.href).endsWith(runtime)) { // The Runtime page: only its own stop form asks.
+        if (value === 'stop' && path(form.getAttribute('action')).endsWith(runtime))
+          message = 'Stop the Monit web page? It cannot be started again from the browser.';
+      } else {
+        const name = nav?.querySelectorAll('tr > td:first-child a')[1]?.textContent.trim() || 'this service';
+        const asks = { stop: 'Stop ' + name + '?', restart: 'Restart ' + name + '?', unmonitor: 'Disable monitoring of ' + name + '?' };
+        if (Object.hasOwn(asks, value)) message = asks[value];
+      }
+      if (message !== null && !window.confirm(message)) event.preventDefault();
+    };
+    document.addEventListener('submit', onSubmit, true);
+    return () => document.removeEventListener('submit', onSubmit, true);
   };
 
   // Idempotent. Appends to <html>: <head> may not exist yet.

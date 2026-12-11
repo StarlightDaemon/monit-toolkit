@@ -40,10 +40,28 @@
 sample line two</pre></td></tr>
       <tr class="rule"><td>Check service</td><td>Fixture rule</td></tr>
     </table>
-    <table id="buttons"><tr><td><form method="POST" action="sample-worker">
+    <table id="buttons"><tr>
+    <td><form method="POST" action="sample-worker">
+      <input type="hidden" name="securitytoken" value="fixture-only">
+      <input type="hidden" name="action" value="start"><input type="submit" value="Start service">
+    </form></td>
+    <td><form method="POST" action="sample-worker">
+      <input type="hidden" name="securitytoken" value="fixture-only">
+      <input type="hidden" name="action" value="stop"><input type="submit" value="Stop service">
+    </form></td>
+    <td><form method="POST" action="sample-worker">
+      <input type="hidden" name="securitytoken" value="fixture-only">
+      <input type="hidden" name="action" value="restart"><input type="submit" value="Restart service">
+    </form></td>
+    <td><form method="POST" action="sample-worker">
       <input type="hidden" name="securitytoken" value="fixture-only">
       <input type="hidden" name="action" value="monitor"><input type="submit" value="Enable monitoring">
-    </form></td></tr></table>
+    </form></td>
+    <td><form method="POST" action="sample-worker">
+      <input type="hidden" name="securitytoken" value="fixture-only">
+      <input type="hidden" name="action" value="unmonitor"><input type="submit" value="Disable monitoring">
+    </form></td>
+    </tr></table>
   </center>
 </div></div>
 <div id="footer"><a href=".">Fixture footer</a></div>

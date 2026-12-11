@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.13] — 2026-12-11
+
+- New feature `confirm-actions` (on by default, switchable in the settings panel): asks with the browser's own confirm dialog before the risky buttons in Monit's `table#buttons`. On a service page: Stop (`Stop <service>?`), Restart (`Restart <service>?`) and Disable monitoring (`Disable monitoring of <service>?`), where the name is the second breadcrumb link in the top bar (`this service` if missing). On the Runtime page: stopping the Monit web page (`Stop the Monit web page? It cannot be started again from the browser.`). Start, Enable monitoring, validate, the debug switch, View log, forms outside the table and read-only pages are never asked.
+- This is the one exception to "do not touch Monit's forms": one capture-phase `submit` listener on the document, removed when the feature is switched off. Cancel calls `preventDefault()` and nothing is sent; OK does nothing, so the browser carries on with Monit's own submission. The script adds nothing to the forms and changes nothing in them; it reads only the form's method and address and the value of its hidden `action` field to decide whether to ask, never reads the token, and never submits anything.
+- Test fixtures: the service page now has Start, Stop, Restart, Enable and Disable monitoring forms; the Runtime page has a validate form. The test server answers POSTs; the suite answers dialogs over DevTools. `visit` now clears the ready flag before navigating, so a visit to the address already showing waits for its own load. Panel-checkbox list and default-feature expectations updated for the new feature.
+
 ## [0.3.12] — 2026-12-10
 
 - New feature `problems-only`, **off by default**: on the overview, services that are OK are hidden, and a table with nothing left to show is hidden with its header. Hiding is CSS (`:has()`) under the feature's tweak attribute, so OK rows do not flash at reload. Rows with a pending action stay visible; the script marks them and the tables that still have rows with `data-monit-toolkit-show` and removes the marks on cleanup.
