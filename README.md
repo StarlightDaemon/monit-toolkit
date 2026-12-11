@@ -1,6 +1,6 @@
 # Monit Toolkit
 
-**Version 0.3.29**
+**Version 0.3.30**
 
 Monit Toolkit refines the native Monit web interface with one dependency-free userscript. It adds a dark mode that makes service status colors, tables, and logs easier to read, plus a few small layout tweaks and small tools (see Customization), and one confirmation before Monit's risky service buttons, all switchable from a settings panel on the page. Hovering over a service row or focusing its link highlights the full row (in dark mode and, with a light tint, in light mode) so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
 

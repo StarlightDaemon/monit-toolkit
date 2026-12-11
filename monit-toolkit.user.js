@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.29
+// @version      0.3.30
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.29';
+  const VERSION = '0.3.30';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -1201,7 +1201,10 @@
     applyTweaks();
     if (!style.isConnected) root.append(style);
   };
+  // Set once the ready phase has decided this page is not Monit's. A late early-phase install (below) must then stay out.
+  let rejected = false;
   const uninstall = () => {
+    rejected = true;
     style.remove();
     document.documentElement?.removeAttribute(ATTR);
     document.documentElement?.removeAttribute(TWEAK_ATTR);
@@ -1214,7 +1217,8 @@
       const watch = new MutationObserver(() => {
         if (!document.documentElement) return;
         watch.disconnect();
-        install();
+        // On a tiny page this can run after the ready phase has already undone everything (real Monit's /_ping: "pong").
+        if (!rejected) install();
       });
       watch.observe(document, { childList: true });
     }
