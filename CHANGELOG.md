@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.11] — 2026-12-10
+
+- New feature `log-tail` (on by default, switchable in the settings panel): the View log page opens with its text box scrolled to the last line. It scrolls once per page load and never again, so you can scroll up and read; it does not touch the log text, the box's attributes or Monit's form.
+- Monit puts only the first 1,048,576 bytes of the log file on the page. When the text is at least 1,040,000 bytes (counted in UTF-8 bytes) the feature adds a notice of ours just before Monit's form: "Monit shows only the first 1 MiB of this log, so the newest lines are not on this page." Switching the feature off removes the notice and leaves the scroll position alone. A log page with no text box (logging off) is left as it is.
+- Offline tests: generated logs of 400 lines, 1,048,576 characters and the exact threshold in bytes (ASCII and two-byte characters), the tiny fixture, a page without a text box; scrolled to the end, no re-scroll, notice text and position, text and form untouched, switch off, reload, back on, second injection. Default-feature expectations now list `log-tail`, and every layout is also checked for the absence of a log notice and for an unchanged log text.
+
 ## [0.3.10] — 2026-12-10
 
 - New feature `status-summary` (on by default, switchable in the settings panel): on the overview, one quiet line under the banner counting the services in each state, for example `4 services: 2 OK, 1 failing, 1 initializing — sample-worker`. Zero counts are left out; the order is OK, failing, changed, initializing, not monitored, other. When anything is failing or changed, their names follow after a dash as links to their service pages (links of our own; Monit's rows are untouched). Switching it off removes the line at once.

@@ -46,6 +46,20 @@ variant('/svc-orange', [[' | <span class="red-text">Resource limit matched</span
 variant('/other', [[blueSpan, '<span>Waiting</span>']]);
 let kept = 0;
 pages.set('/one', pages.get('/').replace(/<table id="header-row">[\s\S]*?<\/table>/g, table => kept++ ? '' : table)); // System table only.
+// Log pages. Monit puts the first 1,048,576 bytes of the file in the text area; the generated ones carry exact byte counts.
+const logLines = bytes => { // ASCII lines of 64 bytes, cut to exactly `bytes`.
+  let text = '';
+  for (let i = 0; text.length < bytes; i++) text += String(i).padStart(6, '0') + ' ' + 'x'.repeat(56) + '\n';
+  return text.slice(0, bytes);
+};
+const logPage = text => pages.get('/_viewlog').replace(/(<textarea[^>]*>)[\s\S]*?(<\/textarea>)/, (all, open, close) => open + text + close);
+pages.set('/log-400', logPage(Array.from({ length: 400 }, (v, i) => 'log line ' + (i + 1)).join('\n')));
+pages.set('/log-1m', logPage(logLines(1048576)));
+pages.set('/log-edge', logPage(logLines(1040000)));
+pages.set('/log-below', logPage(logLines(1039999)));
+pages.set('/log-utf8', logPage('\u00e9'.repeat(520000))); // 520,000 characters but 1,040,000 bytes.
+pages.set('/log-utf8-below', logPage('\u00e9'.repeat(519999) + 'x')); // 1,039,999 bytes.
+pages.set('/log-off', pages.get('/_viewlog').replace(/<form>[\s\S]*?<\/form>/, '<p>Logging is switched off, so there is nothing to show.</p>'));
 variant('/runtime-empty', [['<a href="_runtime">Runtime</a>', '<a href="_runtime"></a>']]);
 // Reverse-proxy sub-path.
 pages.set('/monit/', pages.get('/'));
@@ -164,8 +178,8 @@ function nativeSnapshot() {
   return Array.from(document.querySelectorAll(selectors)).filter(el => !el.closest('[data-monit-toolkit]')).map(el => el.outerHTML).join('\n');
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
-const defaultTweaks = 'hide-promo align-columns status-pills content-width tab-status status-summary';
-const compactTweaks = 'hide-promo align-columns status-pills content-width compact-rows tab-status status-summary'; // Feature order, not switch order.
+const defaultTweaks = 'hide-promo align-columns status-pills content-width tab-status status-summary log-tail';
+const compactTweaks = 'hide-promo align-columns status-pills content-width compact-rows tab-status status-summary log-tail'; // Feature order, not switch order.
 const tweaksWithout = (...ids) => defaultTweaks.split(' ').filter(id => !ids.includes(id)).join(' ');
 // What the early phase had done by the time <body> appeared.
 const none = { theme: null, tweaks: null, style: false };
@@ -420,7 +434,7 @@ try {
       localStorage.setItem(${JSON.stringify(legacyPref)}, 'light');
     }
     // Listeners fire in registration order: snapshot, then the script's ready phase, then fixtureReady.
-    document.addEventListener('DOMContentLoaded', () => { window.nativeBefore = (${nativeSnapshot})(); window.titleBefore = document.title; });
+    document.addEventListener('DOMContentLoaded', () => { window.nativeBefore = (${nativeSnapshot})(); window.titleBefore = document.title; window.logBefore = document.querySelector('textarea')?.value ?? null; });
     // The script is injected at new-document time, so its early phase runs while <html> may not exist.
     ${source}
     // Registered after the script's own observer, so it sees what the early phase did once <body> exists.
@@ -462,6 +476,8 @@ try {
     await evaluate(source);
     assert.equal(await evaluate('document.title'), titleNow, path + ' a second injection leaves the title alone');
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-summary").length'), path === '/' ? 1 : 0, path + ' one summary at most');
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-log-notice")'), null, path + ' no log notice');
+    assert.equal(await evaluate('(document.querySelector("textarea")?.value ?? null) === window.logBefore'), true, path + ' log text untouched');
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-settings, #monit-toolkit-panel").length'), 2, path);
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-toggle").length'), 1);
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-style").length'), 1);
@@ -587,13 +603,13 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
   assert.equal(await panelClosed(), true);
-  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse,checkboxtrue,checkboxtrue'); // Compact rows is off by default.
-  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 8);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse,checkboxtrue,checkboxtrue,checkboxtrue'); // Compact rows is off by default.
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 9);
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("compact-rows")'), false); // Not in the defaults.
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel button").type + document.querySelector("#monit-toolkit-panel button").textContent'), 'buttonReset to defaults');
   assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel form, #monit-toolkit-panel a, #monit-toolkit-panel textarea").length'), 0);
@@ -654,8 +670,9 @@ try {
   await evaluate(box('content-width') + '.click()');
   await evaluate(box('tab-status') + '.click()');
   await evaluate(box('status-summary') + '.click()');
+  await evaluate(box('log-tail') + '.click()');
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
-  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false }));
+  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false }));
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: null, style: true });
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
@@ -690,7 +707,7 @@ try {
   await evaluate(box('compact-rows') + '.click()'); // Switched on (the four defaults are still off here), so Reset has something to turn off.
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows');
   await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
-  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked'), true);
+  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked'), true);
   assert.equal(await evaluate(box('compact-rows') + '.checked'), false); // Reset turns the off-by-default feature back off.
   assert.equal(await stored(settingsKey), null);
   await inStep(true);
@@ -856,6 +873,65 @@ try {
     await visit(path, settingsOrigin);
     assert.equal(await summaryNow(), null, path);
   }
+  // Log tail (same origin, empty settings): the text area opens at its end; a notice appears only near Monit's 1 MiB limit.
+  const notice = 'document.querySelector("#monit-toolkit-log-notice")';
+  const tail = () => evaluate('(() => { const a = document.querySelector("textarea"); return { top: a.scrollTop, gap: a.scrollHeight - a.scrollTop - a.clientHeight, room: a.scrollHeight - a.clientHeight }; })()');
+  const atEnd = async label => {
+    const t = await tail();
+    assert.ok(t.room > 100, label + ' the text area overflows: ' + JSON.stringify(t));
+    assert.ok(Math.abs(t.gap) <= 2, label + ' scrolled to the end: ' + JSON.stringify(t));
+  };
+  await visit('/_viewlog', settingsOrigin);
+  assert.deepEqual(await tail(), { top: 0, gap: 0, room: 0 }); // The tiny fixture does not overflow, so there is nothing to scroll.
+  assert.equal(await evaluate(notice), null);
+  await visit('/log-400', settingsOrigin);
+  await atEnd('400 lines');
+  assert.equal(await evaluate(notice), null);
+  assert.equal(await evaluate('(document.querySelector("textarea").value === window.logBefore) && document.querySelector("textarea").value.split("\\n").length'), 400);
+  assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true);
+  // It scrolls once: the reader can scroll up and nothing pulls the view back.
+  await evaluate('document.querySelector("textarea").scrollTop = 0');
+  await delay(400);
+  assert.equal((await tail()).top, 0);
+  // Off from the panel: the scroll position is left alone, and the next load starts at the top.
+  await evaluate('document.querySelector("textarea").scrollTop = 1e6');
+  await evaluate(box('log-tail') + '.click()');
+  await atEnd('after switching off');
+  assert.equal((await storedSettings())['log-tail'], false);
+  await visit('/log-400', settingsOrigin);
+  assert.equal((await earlyState()).tweaks.includes('log-tail'), false);
+  assert.equal((await tail()).top, 0);
+  // Back on from the panel: scrolls to the end again.
+  await evaluate(box('log-tail') + '.click()');
+  await atEnd('after switching on');
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  // At the limit: the notice sits directly before Monit's form, once, and the text is as Monit sent it.
+  await visit('/log-1m', settingsOrigin);
+  await atEnd('1 MiB');
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-log-notice").length'), 1);
+  assert.equal(await evaluate(notice + '.textContent'), 'Monit shows only the first 1 MiB of this log, so the newest lines are not on this page.');
+  assert.equal(await evaluate(notice + '.tagName + ' + notice + '.hasAttribute("data-monit-toolkit") + (' + notice + '.nextElementSibling === document.querySelector("form"))'), 'Ptruetrue');
+  assert.equal(await evaluate('document.querySelector("textarea").value === window.logBefore && window.logBefore.length'), 1048576);
+  assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true);
+  assert.equal(await evaluate('getComputedStyle(' + notice + ').color !== getComputedStyle(document.body).backgroundColor'), true);
+  await evaluate(source); // A second injection adds no second notice.
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-log-notice").length'), 1);
+  await evaluate(box('log-tail') + '.click()');
+  assert.equal(await evaluate(notice), null); // Cleanup removes it at once, and leaves the scroll position alone.
+  await atEnd('1 MiB, switched off');
+  await evaluate(box('log-tail') + '.click()');
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-log-notice").length'), 1);
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  // The threshold counts bytes: exactly 1,040,000 bytes shows the notice, one byte fewer does not, and multi-byte text counts as bytes.
+  for (const [path, shown] of [['/log-edge', true], ['/log-below', false], ['/log-utf8', true], ['/log-utf8-below', false]]) {
+    await visit(path, settingsOrigin);
+    assert.equal(await evaluate(notice + ' !== null'), shown, path);
+    await atEnd(path);
+  }
+  // A log page without a text area (logging off): nothing happens, no error.
+  await visit('/log-off', settingsOrigin);
+  assert.equal(await evaluate('document.querySelector("[data-monit-toolkit]")'), null);
+  assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true);
   // Narrow viewport: the open panel stays inside it, and scrolls inside itself when the window is short.
   await evaluate(opener + '.click()');
   await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -882,7 +958,7 @@ try {
     assert.equal(await evaluate(box('status-pills') + '.checked'), true, raw);
     assert.equal(await evaluate(box('content-width') + '.checked'), true, raw);
     assert.equal(await evaluate(box('compact-rows') + '.checked'), false, raw);
-    assert.equal(await evaluate(box('tab-status') + '.checked && ' + box('status-summary') + '.checked'), true, raw);
+    assert.equal(await evaluate(box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked'), true, raw);
   }
   // The off-by-default feature, switched on in stored settings, is on from the first paint.
   await evaluate('localStorage.setItem(' + JSON.stringify(settingsKey) + ', ' + JSON.stringify('{"compact-rows":true}') + ')');
@@ -918,7 +994,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

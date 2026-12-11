@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.10
+// @version      0.3.11
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,11 +19,13 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.10';
+  const VERSION = '0.3.11';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
   const SUMMARY_ID = 'monit-toolkit-summary';
+  const LOG_NOTICE_ID = 'monit-toolkit-log-notice';
+  const LOG_NOTICE_BYTES = 1040000; // Monit puts only the first 1,048,576 bytes of the log file on the page.
   // Every switchable feature. `on` is the default; the settings panel overrides it per address.
   // A feature that runs script has `run({ nav })`, which returns its cleanup function. It starts in the ready phase
   // on a recognised page when the feature is on, and its cleanup runs when the feature is switched off.
@@ -35,6 +37,7 @@
     { id: 'compact-rows', label: 'Compact rows', hint: 'Tighter rows, to fit more on screen.', on: false },
     { id: 'tab-status', label: 'Status in tab title', hint: 'Shows how many services are not OK in the browser tab.', on: true, run: ctx => tabStatus(ctx) },
     { id: 'status-summary', label: 'Status summary', hint: 'One line under the banner with the count of services in each state.', on: true, run: () => statusSummary() },
+    { id: 'log-tail', label: 'Log opens at newest', hint: 'Scrolls the log view to its last lines.', on: true, run: () => logTail() },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -348,6 +351,15 @@
     #${SUMMARY_ID} .mt-bad { color: #b3261e; }
     html[${ATTR}="dark"] #${SUMMARY_ID} { color: var(--md-muted); font-family: var(--md-font); }
     html[${ATTR}="dark"] #${SUMMARY_ID} .mt-bad { color: var(--md-red) !important; }
+    /* log-tail: the notice above Monit's form when the log has reached Monit's 1 MiB limit. */
+    #${LOG_NOTICE_ID} {
+      margin: 8px auto;
+      padding: 0 12px;
+      color: #243142;
+      font: 13px/1.5 system-ui, sans-serif;
+      text-align: center;
+    }
+    html[${ATTR}="dark"] #${LOG_NOTICE_ID} { color: var(--md-text); font-family: var(--md-font); }
     @media print { #${SETTINGS_ID}, #${PANEL_ID} { display: none !important; } }
   `;
 
@@ -442,6 +454,20 @@
     });
     banner.after(line);
     return () => line.remove();
+  };
+
+  // log-tail: on the log page, scroll the text area to its end once. When the text is close to Monit's 1 MiB limit the
+  // newest lines are not on the page at all, so a notice of ours says so. The text, the area and its form are untouched.
+  const logTail = () => {
+    const area = document.querySelector('#main textarea[readonly]');
+    if (!area) return () => {};
+    area.scrollTop = area.scrollHeight;
+    let notice = null;
+    if (new TextEncoder().encode(area.value).length >= LOG_NOTICE_BYTES) {
+      notice = own('p', { id: LOG_NOTICE_ID, textContent: 'Monit shows only the first 1 MiB of this log, so the newest lines are not on this page.' });
+      (area.form || area).before(notice);
+    }
+    return () => notice?.remove(); // The scroll position stays where it is.
   };
 
   // tab-status: the overview shows how many services are not OK; other shell pages show the breadcrumb
