@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.26
+// @version      0.3.27
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.26';
+  const VERSION = '0.3.27';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -340,7 +340,12 @@
     html[${ATTR}="dark"] .gray-text,
     html[${ATTR}="dark"] .gray-text a { color: var(--md-gray) !important; }
     /* The toggle remains visible in both themes. Native light CSS is untouched. */
-    #nav p:has(> #${BUTTON_ID}) { line-height: 1.5; }
+    html[${ATTR}="dark"] #nav p:has(> #${BUTTON_ID}) { line-height: 1.5; }
+    /* Light mode: Monit's bar is 39px tall because its own line height is 0 and the paragraph around the button keeps its default 14px
+       margins; a button of 31px plus 8px of margin would double the bar. Equal negative margins give the button a margin box of no
+       height, so it sits on the paragraph's margins and the bar keeps Monit's height. The ring is drawn flush so that the bar's edge does not cut it. */
+    html[${ATTR}="light"] #${BUTTON_ID} { margin: -16px 8px; }
+    html[${ATTR}="light"] #${BUTTON_ID}:focus-visible { outline-offset: 0; }
     #${BUTTON_ID} {
       appearance: none;
       display: inline-block;
