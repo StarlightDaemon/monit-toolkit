@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.8] — 2026-12-10
+
+- New feature `compact-rows`, the first one that is **off by default**: switch it on in the settings panel for tighter vertical spacing so more fits on screen. It trims only vertical spacing, never left and right padding, and works in dark and light mode. Reset to defaults switches it off again.
+- Body cells: overview data cells get 2px top and bottom padding and, in dark mode only, status-table cells (service and runtime pages) get 3px. In light mode Monit's own status-table padding may already be smaller than 3px, so the rule would have made rows taller; it now requires the dark theme and the tweak together. (Amended in place, 2026-12-10, version unchanged; a new test checks that in light mode no status-table row is taller with the feature on.)
+- Overview header cells are trimmed, not flattened: Monit puts 30px above each table's header row, and that is the visual gap between the stacked tables. With the feature on it is 14px above and 4px below (Monit's own: 30px and 10px), so the tables stay clearly separate. The banner's gap below it goes from 30px to 12px and the banner heading's top padding from 30px to 12px (its bottom padding is kept).
+- Status pills, when on, still sit fully inside their cells with compact rows on.
+- The test fixture `overview.html` now carries Monit's own 30px header, banner and banner-gap spacing (taken from the Monit 6.1.0 source review), so the tests measure the real starting point. The other fixtures have no such elements and are unchanged.
+- Offline tests now check, in dark and light mode, that the feature is unchecked and absent from the tweak attribute on a fresh address, that the padding values above apply and horizontal padding does not change, that the gap between two stacked overview tables shrinks but stays at least 12px, that the overview page is shorter, that an overview row is shorter, that pills lie inside their cells, that switching off restores everything, and that the switch applies at once, persists, is applied before first paint on the next load, and is turned off by Reset to defaults. Existing assertions about the default feature list are unchanged except that the stored settings now include `compact-rows`.
+
 ## [0.3.7] — 2026-12-10
 
 - New feature `content-width` (on by default, switchable in the settings panel): on very wide screens the overview tables and the service and runtime status table stop growing at 1400px and sit centred, instead of stretching to 95% of the window. On windows narrower than about 1500px nothing changes.

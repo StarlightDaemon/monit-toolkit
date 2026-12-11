@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.7
+// @version      0.3.8
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.7';
+  const VERSION = '0.3.8';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -29,6 +29,7 @@
     { id: 'align-columns', label: 'Align Status columns', hint: 'Gives every overview table the same first-column width.', on: true },
     { id: 'status-pills', label: 'Status pills', hint: 'Draws status words as small coloured pills.', on: true },
     { id: 'content-width', label: 'Limit content width', hint: 'Caps tables at a comfortable width on very wide screens.', on: true },
+    { id: 'compact-rows', label: 'Compact rows', hint: 'Tighter rows, to fit more on screen.', on: false },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -195,6 +196,15 @@
       margin-left: auto;
       margin-right: auto;
     }
+    /* compact-rows: vertical spacing only. Header cells, the banner and its gap are trimmed, not flattened:
+       Monit's 30px above each table is the gap between the stacked tables. Placed after the dark padding rules.
+       The status-table rule is dark-only: it tightens the script's own 7px there, but in light mode Monit's own padding
+       may already be smaller than 3px and the rule would make rows taller. */
+    html[${TWEAK_ATTR}~="compact-rows"] #header-row td { padding-top: 2px; padding-bottom: 2px; }
+    html[${TWEAK_ATTR}~="compact-rows"] #header-row th { padding-top: 14px; padding-bottom: 4px; }
+    html[${ATTR}="dark"][${TWEAK_ATTR}~="compact-rows"] #status-table :is(th, td) { padding-top: 3px; padding-bottom: 3px; }
+    html[${TWEAK_ATTR}~="compact-rows"] #header { margin-bottom: 12px; }
+    html[${TWEAK_ATTR}~="compact-rows"] #header h1 { padding-top: 12px; }
     @media (max-width: 48rem) {
       html[${TWEAK_ATTR}~="status-pills"] :is(#header-row, #status-table) td > span:is(.green-text, .red-text, .yellow-text, .orange-text, .blue-text, .gray-text) {
         white-space: normal;
