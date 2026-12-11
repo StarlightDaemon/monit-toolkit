@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.24
+// @version      0.3.25
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.24';
+  const VERSION = '0.3.25';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -1057,12 +1057,16 @@
   // the feature is switched off. Not stored: a pause covers one page view. Needs the page loaded, since stop() would cut its loading short.
   const pauseRefresh = () => {
     if (!refreshSeconds()) return () => {};
-    const age = () => performance.now() - loadAt;
+    // The page's age on two clocks, the larger taken. Either can be wrong: performance.now may stand still while the computer sleeps, and
+    // Date may be set back. Taking the larger can only end the hold early, never late; a late end is what breaks the action buttons' token.
+    const age = () => Math.max(performance.now() - loadAt, Date.now() - loadWall);
     const tooOld = 'This page is too old to hold: Monit\'s action buttons stop working on a page older than ten minutes. Reload the page first.';
     const idle = 'Holds Monit\'s automatic reload for up to 9 minutes, then reloads the page. Press again to reload at once.';
     const button = own('button', { type: 'button', id: PAUSE_ID, textContent: 'Pause', disabled: true, title: idle });
     button.setAttribute('aria-pressed', 'false');
     let loadAt = 0; // performance.now() value at which the page finished loading.
+    let loadWall = 0; // Date.now() value at that moment.
+    let loaded = false;
     let note = null;
     let expire = 0; // Unpaused: the one timer that disables the button when the page turns too old.
     let tick = 0; // Paused: updates the text once a second and ends the hold at the deadline.
@@ -1078,7 +1082,12 @@
       const text = 'Paused \u00b7 reloads in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
       if (note.textContent !== text) note.textContent = text;
     };
+    const old = () => {
+      button.disabled = true;
+      button.title = tooOld;
+    };
     const pause = () => {
+      if (age() >= HOLD_MAX_MS) return old(); // The one-shot timer was late (sleep, a hidden tab): too old after all.
       clearTimeout(expire);
       window.stop();
       button.textContent = 'Resume';
@@ -1090,14 +1099,21 @@
       show();
       tick = setInterval(show, 1000);
     };
-    const old = () => {
-      button.disabled = true;
-      button.title = tooOld;
+    // Timers are slow or stopped while the computer sleeps or the tab is hidden, so the age is also checked the moment the user is back.
+    const check = () => {
+      if (!loaded) return;
+      if (held) show();
+      else if (age() >= HOLD_MAX_MS) old();
     };
     button.addEventListener('click', () => (held ? resume() : pause()));
     document.body.append(button);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    window.addEventListener('pageshow', check);
     const cancel = whenLoaded(at => {
       loadAt = at;
+      loadWall = Date.now() - (performance.now() - at);
+      loaded = true;
       const left = HOLD_MAX_MS - age();
       if (left <= 0) return old();
       button.disabled = false;
@@ -1105,6 +1121,9 @@
     });
     return () => {
       cancel();
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('pageshow', check);
       clearTimeout(expire);
       clearInterval(tick);
       button.remove();

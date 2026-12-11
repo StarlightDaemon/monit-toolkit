@@ -19,7 +19,8 @@ assert.notEqual(shortSource, source);
 assert.equal(shortSource.replace('const HOLD_MAX_MS = ' + shortHold + ';', 'const HOLD_MAX_MS = 540000;'), source, 'the test copy differs from the shipped script in that constant alone');
 const origin = 'https://monit.example.test:2812';
 // The pages' clock. Date and performance.now start from this instant (a Thursday, 14:03:12.500 in Europe/Berlin, which is UTC+1 in
-// December) and run on from there; window.clockSkew moves both forward. The browser's time zone is set to Europe/Berlin over
+// December) and run on from there; window.clockSkew moves both forward, and window.wallSkew moves Date alone (the monotonic clock
+// can stop while a computer sleeps, the wall clock can be set: pause-refresh reads both). The browser's time zone is set to Europe/Berlin over
 // DevTools, so nothing here depends on the machine's date or time zone.
 const clockBase = Date.UTC(2026, 11, 11, 13, 3, 12, 500);
 const clockZone = 'Europe/Berlin';
@@ -647,10 +648,18 @@ try {
     { const add = document.addEventListener.bind(document), remove = document.removeEventListener.bind(document);
       document.addEventListener = (type, ...rest) => { if (type === 'keydown') window.keyListeners++; return add(type, ...rest); };
       document.removeEventListener = (type, ...rest) => { if (type === 'keydown') window.keyListeners--; return remove(type, ...rest); }; }
+    // The visibilitychange (document), focus and pageshow (window) listeners that are added and not yet removed (pause-refresh checks its page's age on them).
+    window.ageListeners = { visibilitychange: 0, focus: 0, pageshow: 0 };
+    for (const [target, types] of [[document, ['visibilitychange']], [window, ['focus', 'pageshow']]]) {
+      const add = target.addEventListener.bind(target), remove = target.removeEventListener.bind(target);
+      target.addEventListener = (type, ...rest) => { if (types.includes(type)) window.ageListeners[type]++; return add(type, ...rest); };
+      target.removeEventListener = (type, ...rest) => { if (types.includes(type)) window.ageListeners[type]--; return remove(type, ...rest); };
+    }
     // The pages' clock (see clockBase): Date and performance.now run on from a fixed start, and window.clockSkew moves both forward.
     window.clockSkew = 0;
+    window.wallSkew = 0;
     { const RealDate = Date, real = performance.now.bind(performance);
-      const wall = () => ${clockBase} + real() + window.clockSkew;
+      const wall = () => ${clockBase} + real() + window.clockSkew + window.wallSkew;
       performance.now = () => real() + window.clockSkew;
       window.Date = class extends RealDate { constructor(...args) { if (args.length) super(...args); else super(wall()); } static now() { return wall(); } }; }
     // The timeouts set and neither fired nor cleared (pause-refresh must leave none behind).
@@ -2606,6 +2615,107 @@ try {
     await reloaded();
     assert.equal(hits('/pr-300'), m2 + 1, 'the hold ended by itself at the shipped deadline: one request');
     assert.equal(pauseRequests.at(-1).method, 'GET');
+
+    // Two clocks. The page's age is the larger of what performance.now and Date say, so the hold can end early but never late. window.wallSkew
+    // moves Date alone (a computer asleep: performance.now may stand still while the wall clock goes on; or a clock set back).
+    // The page's age on the wall clock is set to `ms`: Date.now() minus the load, which is clockBase plus the load event's time.
+    const wallAgeTo = ms => evaluate('window.wallSkew += ' + ms + ' - (Date.now() - ' + clockBase + ' - performance.getEntriesByType("navigation")[0].loadEventStart)');
+    const stopCalls = () => evaluate('window.stopCalls');
+    const countStops = () => evaluate('window.stopCalls = 0; { const stop = window.stop.bind(window); window.stop = () => { window.stopCalls++; return stop(); }; }');
+    const ageListeners = () => evaluate('JSON.stringify(window.ageListeners)');
+    const none3 = JSON.stringify({ visibilitychange: 0, focus: 0, pageshow: 0 }), one3 = JSON.stringify({ visibilitychange: 1, focus: 1, pageshow: 1 });
+    // (a) Held, the wall clock alone moves to 534.5 s: the text follows on the next tick (0:06, then 0:05), though performance.now says 1 s.
+    await seed(['pause-refresh']);
+    await visitPause('/pr-300');
+    await enabled();
+    assert.equal(await ageListeners(), one3, 'one listener of each kind while the feature is on');
+    await countStops();
+    const w0 = hits('/pr-300');
+    await mark();
+    await pressIt();
+    assert.equal(await stopCalls(), 1, 'a young page: Pause calls window.stop() once');
+    assert.ok(noteSeconds(await noteText()) >= 530, 'nine minutes at the start');
+    await wallAgeTo(534500);
+    await waitUntil(async () => (await noteText()) === 'Paused · reloads in 0:05', 'the text to follow the wall clock to 0:05', 3000);
+    assert.equal(hits('/pr-300'), w0, 'not reloaded yet');
+    await wallAgeTo(541000); // Past 540 s on the wall clock alone: the next tick reloads, with one fresh GET.
+    await reloaded();
+    assert.equal(hits('/pr-300'), w0 + 1, 'the wall clock alone ended the hold: one request');
+    await delay(400); // Let the reloaded page's own favicon request finish before the next visit cancels it.
+    assert.deepEqual({ method: pauseRequests.at(-1).method, url: pauseRequests.at(-1).url }, { method: 'GET', url: settingsOrigin + '/pr-300' });
+    // (b) Held, the wall clock set back by an hour: the monotonic clock still counts, the text never grows, and it still ends at its limit.
+    await visitPause('/pr-300');
+    await enabled();
+    await pressIt();
+    const b0 = noteSeconds(await noteText());
+    await evaluate('window.wallSkew -= 3600000');
+    await waitUntil(async () => noteSeconds(await noteText()) < b0, 'the text to count down');
+    await delay(1200);
+    assert.ok(noteSeconds(await noteText()) < b0, 'the countdown did not grow with the clock set back: ' + await noteText());
+    const b1 = hits('/pr-300');
+    await mark();
+    await evaluate('window.clockSkew += 541000'); // Moves both clocks: the monotonic one is past the limit, the wall one an hour short of it.
+    await reloaded();
+    assert.equal(hits('/pr-300'), b1 + 1, 'the hold still ended at the limit: one request');
+    await delay(400); // Let the reloaded page's own favicon request finish before the next visit cancels it.
+    // (c) Held, the wall clock past the limit, then the user comes back (visibilitychange, focus or pageshow): the page reloads at once. "At once" is
+    // seen without waiting: the event and the reads are one synchronous script, so the one-second tick cannot have run, and yet the tick is gone
+    // and the button is off (only resume() does both). A young page that gets the same event stays held, and its text is brought up to date in that script.
+    for (const [target, type] of [['document', 'visibilitychange'], ['window', 'focus'], ['window', 'pageshow']]) {
+      await visitPause('/pr-300');
+      await enabled();
+      await pressIt();
+      const c0 = noteSeconds(await noteText());
+      await wallAgeTo(100000);
+      const young = await evaluate(`(() => { ${target}.dispatchEvent(new Event('${type}')); return [document.querySelector('#monit-toolkit-pause-note').textContent, window.intervals.size, document.querySelector('#monit-toolkit-pause').textContent]; })()`);
+      assert.equal(young[1], 1, type + ': still held after the event on a young page');
+      assert.equal(young[2], 'Resume');
+      assert.ok(noteSeconds(young[0]) <= 440 && noteSeconds(young[0]) >= 430, type + ': the text was brought up to date by the event itself: ' + young[0] + ' (was ' + c0 + ' s)');
+      const c1 = hits('/pr-300');
+      await mark();
+      await wallAgeTo(541000);
+      const gone2 = await evaluate(`(() => { ${target}.dispatchEvent(new Event('${type}')); return [window.intervals.size, document.querySelector('#monit-toolkit-pause').disabled]; })()`);
+      assert.deepEqual(gone2, [0, true], type + ': the hold ended inside the event, before any tick could run');
+      await reloaded();
+      assert.equal(hits('/pr-300'), c1 + 1, type + ': one request');
+      await delay(400); // Let the reloaded page's own favicon request finish before the next visit cancels it.
+    }
+    // (d) Not held, the wall clock past the limit: the user coming back disables the button, with the too-old title, at once (no timer has fired).
+    await visitPause('/pr-300');
+    await enabled();
+    await wallAgeTo(541000);
+    assert.equal((await state()).disabled, false, 'nothing has noticed yet: no event, the one timer is far off');
+    const d0 = await evaluate(`(() => { window.dispatchEvent(new Event('focus')); const b = document.querySelector('#monit-toolkit-pause'); return { text: b.textContent, pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, title: b.title }; })()`);
+    assert.deepEqual({ ...d0, title: 0 }, { text: 'Pause', pressed: 'false', disabled: true, title: 0 }, 'focus: disabled');
+    assert.match(d0.title, /too old/);
+    assert.match(d0.title, /[Rr]eload the page first/);
+    // (e) Not held, wall clock past the limit, no event yet: pressing Pause (the one-shot timer being late) does not stop the page, does not hold.
+    await visitPause('/pr-300');
+    await enabled();
+    await countStops();
+    await wallAgeTo(541000);
+    await pressIt();
+    assert.equal(await stopCalls(), 0, 'window.stop() was not called');
+    const e0 = await state();
+    assert.deepEqual({ ...e0, title: 0 }, { text: 'Pause', pressed: 'false', disabled: true, title: 0 }, 'no Resume; the button is off');
+    assert.match(e0.title, /too old/);
+    assert.equal(await noteText(), null, 'no paused text');
+    assert.equal(await evaluate('window.intervals.size'), 0, 'no tick started');
+    // (f) Switched off, the three listeners are removed; on again, there is one of each; off again, none. Off from the start: none.
+    await seed([]);
+    await visitPause('/pr-300');
+    assert.equal(await ageListeners(), none3, 'feature off: no listener');
+    await setFeature('pause-refresh', true);
+    assert.equal(await ageListeners(), one3, 'switched on: one of each');
+    await setFeature('pause-refresh', false);
+    assert.equal(await ageListeners(), none3, 'switched off: all removed');
+    await setFeature('pause-refresh', true);
+    await setFeature('pause-refresh', false);
+    await setFeature('pause-refresh', true);
+    assert.equal(await ageListeners(), one3, 'on, off, on: still one of each');
+    await setFeature('pause-refresh', false);
+    assert.equal(await ageListeners(), none3);
+    await seed(['pause-refresh']);
 
     // A page first reached by a form POST (as the log page is): pause and resume are a GET, never a re-submission, and no dialog opens.
     await visitPause('/pr-form');
