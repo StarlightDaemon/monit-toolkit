@@ -277,8 +277,8 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'relative-times', 'service-filter'];
-const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'service-filter'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'relative-times', 'service-filter', 'keyboard-shortcuts'];
+const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'service-filter', 'keyboard-shortcuts'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
 const defaultTweaks = tweaksOf(defaultIds);
@@ -782,7 +782,7 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'relative-times': true, 'service-filter': false, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'relative-times': true, 'service-filter': false, 'keyboard-shortcuts': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -2961,6 +2961,239 @@ try {
     assert.equal(await countText(), '0 of 1');
     await visit('/filter', settingsOrigin);
     await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + '); sessionStorage.clear()');
+
+    // keyboard-shortcuts: h Home, r Runtime, s settings, / filter; single unmodified keys, never while typing. (Inside the service-filter block: it uses its helpers.)
+    {
+      const settled = async () => { await until('document.readyState === "complete"'); await delay(200); };
+      const keyDefs = { h: ['h', 'KeyH', 72], r: ['r', 'KeyR', 82], s: ['s', 'KeyS', 83], '/': ['/', 'Slash', 191], H: ['H', 'KeyH', 72], R: ['R', 'KeyR', 82], S: ['S', 'KeyS', 83], x: ['x', 'KeyX', 88] };
+      const [ALT, CTRL, META, SHIFT] = [1, 2, 4, 8];
+      // A key press as the browser delivers it: a character key carries its text unless Ctrl, Alt or Meta is held (then it is a shortcut, not typing).
+      const press = async (name, { modifiers = 0, repeat = false } = {}) => {
+        const [keyName, code, virtualKey] = keyDefs[name];
+        const text = modifiers & (ALT | CTRL | META) ? undefined : keyName;
+        for (const type of [text ? 'keyDown' : 'rawKeyDown', 'keyUp'])
+          await command('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: virtualKey, modifiers, autoRepeat: repeat && type !== 'keyUp', text: type === 'keyDown' ? text : undefined });
+      };
+      const watch = () => evaluate('window.seen = []; window.addEventListener("keydown", e => window.seen.push({ key: e.key, prevented: e.defaultPrevented }))');
+      const lastSeen = () => evaluate('window.seen.at(-1) ?? null');
+      const where = () => evaluate('location.pathname');
+      const listeners = () => evaluate('window.keyListeners');
+      const arrive = async () => { await settled(); await watch(); };
+      // The key goes to the page, which follows a link: one request, for `to`.
+      const follows = async (label, name, to, options) => {
+        const before = requests.length;
+        expectedDocuments.push(settingsOrigin + to);
+        await evaluate('window.fixtureReady = false');
+        await press(name, options);
+        await until('location.pathname === ' + JSON.stringify(to) + ' && window.fixtureReady');
+        assert.deepEqual(requests.slice(before), [settingsOrigin + to], label + ': one request, for ' + to);
+        await arrive();
+      };
+      // Nothing happens: no request, the same page. `prevented`: what the page saw of the default action.
+      const stays = async (label, name, { prevented = false, ...options } = {}) => {
+        const [before, there, seen] = [requests.length, await where(), await evaluate('window.seen.length')];
+        await press(name, options);
+        await delay(250);
+        assert.equal(requests.length, before, label + ': no request');
+        assert.equal(await where(), there, label + ': same page');
+        assert.equal(await evaluate('window.seen.length'), seen + 1, label + ': the page saw the key');
+        assert.equal((await lastSeen()).prevented, prevented, label + ': default action ' + (prevented ? 'prevented' : 'left alone'));
+      };
+      const blurAll = () => evaluate('document.activeElement && document.activeElement.blur()');
+      const panelShut = async label => assert.equal(await panelClosed(), true, label + ': the panel stays closed');
+      // The gear's own handler gives the first checkbox the focus when it opens the panel: so does the key.
+      const opensPanel = async label => {
+        await press('s');
+        assert.equal(await panelOpen(), true, label + ': s opens the panel');
+        assert.equal(await focused(panel + '.querySelector("input")'), true, label + ': focus goes to the first checkbox, as for a click on the gear');
+        assert.equal((await lastSeen()).prevented, true, label + ': the key was used');
+        await blurAll(); // With the focus in a checkbox the key is typing, not a shortcut.
+        await press('s');
+        assert.equal(await panelClosed(), true, label + ': s closes it again');
+      };
+
+      await command('Emulation.clearDeviceMetricsOverride');
+      await visit('/', settingsOrigin);
+      await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + '); sessionStorage.clear()');
+      await visit('/', settingsOrigin);
+      await settled();
+      await watch();
+      // Off by default: no listener, no key does anything.
+      assert.equal(await evaluate(box('keyboard-shortcuts') + '.checked'), false, 'keys: off by default');
+      assert.equal((await earlyState()).tweaks.includes('keyboard-shortcuts'), false);
+      const base = await listeners(); // The settings panel's own Escape handler.
+      for (const name of ['s', 'h', 'r', '/']) await stays('off ' + name, name);
+      await panelShut('off');
+      await setFeature('keyboard-shortcuts', true);
+      assert.equal(await listeners(), base + 1, 'keys: one keydown listener of ours on the document');
+      assert.equal((await storedSettings())['keyboard-shortcuts'], true);
+      await blurAll();
+
+      // The overview: h is already Home, / has no box to go to, s opens the panel, r follows Monit's link in the banner.
+      await stays('overview h', 'h');
+      await stays('overview /', '/');
+      for (const name of ['H', 'R', 'S', 'x']) await stays('overview ' + name, name);
+      await panelShut('overview');
+      await opensPanel('overview');
+      await follows('overview r', 'r', '/_runtime');
+      // The Runtime page: Home is the first link of the top bar; Runtime is where we are; s works; / has no box.
+      await stays('runtime r', 'r');
+      await stays('runtime /', '/');
+      await opensPanel('runtime');
+      await follows('runtime h', 'h', '/');
+      await visit('/sample-worker', settingsOrigin);
+      await arrive();
+      await stays('service r', 'r');
+      await stays('service /', '/');
+      await opensPanel('service');
+      await follows('service h', 'h', '/');
+      await visit('/_viewlog', settingsOrigin);
+      await arrive();
+      await stays('log r', 'r');
+      await stays('log /', '/');
+      await opensPanel('log');
+      // There is no key for the log; typing in its text area is typing.
+      await evaluate('document.querySelector("#main textarea").focus()');
+      for (const name of ['h', 'r', 's', '/']) await stays('log text area ' + name, name);
+      await panelShut('log text area');
+      await blurAll();
+      await follows('log h', 'h', '/');
+      // A checkbox in the open panel is a field too.
+      await visit('/sample-worker', settingsOrigin);
+      await arrive();
+      await evaluate(opener + '.click()');
+      assert.equal(await panelOpen(), true);
+      await evaluate(box('hide-promo') + '.focus()');
+      await stays('panel checkbox h', 'h');
+      await stays('panel checkbox s', 's');
+      assert.equal(await panelOpen(), true, 'a key typed on a panel checkbox leaves the panel alone');
+      await key('Escape', 'Escape', 27);
+      assert.equal(await panelClosed(), true);
+
+      // Ignored: Ctrl, Alt or Meta held, a repeat, Shift, composition, a key something else already handled, and the fields.
+      await evaluate('window.preventKey = false; window.addEventListener("keydown", e => { if (window.preventKey) e.preventDefault(); }, true)');
+      for (const [label, name, options] of [['Ctrl+h', 'h', { modifiers: CTRL }], ['Alt+h', 'h', { modifiers: ALT }], ['Meta+h', 'h', { modifiers: META }],
+        ['Ctrl+Shift+h', 'H', { modifiers: CTRL | SHIFT }], ['repeat h', 'h', { repeat: true }], ['Shift+h', 'H', { modifiers: SHIFT }]]) await stays('service ' + label, name, options);
+      for (const [label, name, options] of [['Ctrl+s', 's', { modifiers: CTRL }], ['Alt+s', 's', { modifiers: ALT }], ['Meta+s', 's', { modifiers: META }], ['repeat s', 's', { repeat: true }], ['Shift+s', 'S', { modifiers: SHIFT }]])
+        await stays('service ' + label, name, options);
+      await panelShut('modified keys');
+      await evaluate('window.preventKey = true');
+      await stays('service s after another handler used it', 's', { prevented: true });
+      await stays('service h after another handler used it', 'h', { prevented: true });
+      await evaluate('window.preventKey = false');
+      await panelShut('handled keys');
+      await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", isComposing: true, bubbles: true, cancelable: true }))');
+      await panelShut('composing');
+      await evaluate(`(() => { const e = document.createElement('div'); e.contentEditable = 'true'; e.id = 'probe-edit'; e.textContent = 'x'; document.body.append(e);
+        const s = document.createElement('select'); s.id = 'probe-select'; s.innerHTML = '<option>a</option>'; document.body.append(s);
+        const i = document.createElement('input'); i.id = 'probe-input'; document.body.append(i); })()`);
+      for (const id of ['probe-edit', 'probe-select', 'probe-input']) {
+        await evaluate('document.getElementById(' + JSON.stringify(id) + ').focus()');
+        for (const name of ['h', 's', 'r']) await stays(id + ' ' + name, name);
+      }
+      await panelShut('fields');
+      await evaluate('document.querySelectorAll("[id^=probe-]").forEach(e => e.remove())');
+      await blurAll();
+      // Ctrl+R is the browser's reload: not used, not prevented, on the overview where r would follow the Runtime link.
+      await visit('/', settingsOrigin);
+      await arrive();
+      await stays('overview Ctrl+r', 'r', { modifiers: CTRL });
+      await stays('overview Meta+r', 'r', { modifiers: META });
+      await stays('overview Alt+r', 'r', { modifiers: ALT });
+      await stays('overview Shift+r', 'R', { modifiers: SHIFT });
+
+      // With the filter on: / focuses the box and selects its text, and keeps the browser's quick find from opening; nothing else in the box is a shortcut.
+      await visit('/filter', settingsOrigin);
+      await settled();
+      await setFeature('service-filter', true);
+      await watch();
+      await focusField();
+      await typeIn('wor');
+      await blurAll();
+      await stays('filter /', '/', { prevented: true });
+      assert.deepEqual(await fieldState(), { value: 'wor', focused: true, start: 0, end: 3 }, 'filter: / focuses the box with its text selected');
+      for (const name of ['h', 'r', 's']) await press(name); // Typing replaces the selection and goes on.
+      await delay(250);
+      assert.deepEqual(await fieldState(), { value: 'hrs', focused: true, start: 3, end: 3 }, 'keys typed in the filter box are typing');
+      assert.equal(await where(), '/filter');
+      await panelShut('filter box');
+      await press('/');
+      assert.equal((await fieldState()).value, 'hrs/', 'filter: / typed in the box is a character');
+      assert.equal((await lastSeen()).prevented, false);
+      await key('Escape', 'Escape', 27);
+      await key('Escape', 'Escape', 27);
+      // With the filter switched off, / is left to the browser again.
+      await setFeature('service-filter', false);
+      await blurAll();
+      await stays('filter off /', '/');
+
+      // Wall mode on the overview: the top bar is hidden, h still does nothing, the others work.
+      await setFeature('service-filter', true);
+      await setFeature('wall-mode', true);
+      await blurAll();
+      assert.equal(await evaluate('getComputedStyle(document.querySelector("#nav")).display'), 'none');
+      await stays('wall h', 'h');
+      await stays('wall /', '/', { prevented: true });
+      assert.equal((await fieldState()).focused, true);
+      await blurAll();
+      await opensPanel('wall');
+      assert.equal(await isOn('wall-mode'), true, 'wall mode stays on');
+      await follows('wall r', 'r', '/_runtime');
+      await visit('/filter', settingsOrigin);
+      await settled();
+      await setFeature('wall-mode', false);
+      await setFeature('service-filter', false);
+
+      // Pages that are not Monit's own shell: no listener of ours, no effect.
+      for (const page of ['/_about', '/missing', '/bad']) {
+        await visit(page, settingsOrigin);
+        await settled();
+        await watch();
+        assert.equal(await listeners(), base, page + ': only the panel\'s own listener');
+        for (const name of ['h', 'r', 's', '/']) await stays(page + ' ' + name, name);
+        await panelShut(page);
+      }
+      await visit('/lookalike-nav', settingsOrigin);
+      await settled();
+      await watch();
+      assert.equal(await listeners(), 0, 'lookalike: no listener at all');
+      for (const name of ['h', 'r', 's', '/']) await stays('lookalike ' + name, name);
+      assert.equal(await bare(), true);
+
+      // A second injection does not double an action; off removes the listener, also after a reload; Reset turns it off.
+      await visit('/sample-worker', settingsOrigin);
+      await arrive();
+      assert.equal(await listeners(), base + 1);
+      await evaluate(source);
+      assert.equal(await listeners(), base + 1, 'a second injection adds no listener');
+      await press('s');
+      assert.equal(await panelOpen(), true, 'a second injection: one key press, one toggle');
+      await blurAll();
+      await press('s');
+      assert.equal(await panelClosed(), true);
+      await setFeature('keyboard-shortcuts', false);
+      assert.equal(await listeners(), base, 'off: the listener is removed');
+      await blurAll();
+      for (const name of ['s', 'h', 'r', '/']) await stays('switched off ' + name, name);
+      await panelShut('switched off');
+      assert.equal((await storedSettings())['keyboard-shortcuts'], false);
+      await visit('/sample-worker', settingsOrigin);
+      await arrive();
+      assert.equal((await earlyState()).tweaks.includes('keyboard-shortcuts'), false, 'off after a reload');
+      assert.equal(await listeners(), base);
+      for (const name of ['s', 'h']) await stays('after reload ' + name, name);
+      await panelShut('after reload');
+      await setFeature('keyboard-shortcuts', true);
+      assert.equal(await listeners(), base + 1);
+      await evaluate('document.querySelector("#monit-toolkit-panel button").click()'); // Reset to defaults.
+      assert.equal(await evaluate(box('keyboard-shortcuts') + '.checked'), false, 'Reset turns it off');
+      assert.equal(await listeners(), base, 'Reset removes the listener');
+      await blurAll();
+      await stays('after Reset s', 's');
+      await panelShut('after Reset');
+      assert.equal(await stored(settingsKey), null);
+      await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + '); sessionStorage.clear()');
+    }
   }
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
   for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/lookalike-buttons']) {
@@ -2992,7 +3225,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed service filter (off by default; on the overview only, one labelled search box after the problems bar, else the summary, else the banner, in whichever order the features are switched on; typing hides the rows whose names do not contain the text, ignoring case and surrounding spaces, with emptied tables and their headers, and shows the count; clearing restores everything; composes with problems only both ways and in both switch-off orders, a row problems only hides stays hidden; tab title, summary and problems bar unchanged; text, filtering, focus and caret come back after a reload and focus is not taken when the box had none; blocked session storage does not throw; Escape clears then leaves the box without closing the settings panel or leaving wall mode; Enter sends nothing; no box on other pages; off, Reset and a second injection; Monit\'s markup as served; quiet in both themes, at 375px and in wall mode), plus seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset), plus relative times (on by default; on the controlled clock and zone: both date forms at 30 s, 3 min, 59 min, 2 h, 47 h, 48 h and 3 days read just now, N min ago, N h ago and N days ago; 60 s ahead reads just now, 100 s and 5 min ahead get nothing; an impossible date, a wrong weekday, a wrong month name, an uptime, a date with other text, a link or a second line, hour 24, second 60, a one-digit hour and a year out of range get nothing; every date cell keeps Monit\'s own text node, its markup and its text, with one span of ours added after it carrying the original text as its title; none in other tables, About, error or lookalike pages; muted, regular weight, one line, readable in dark and light, scaled in wall mode; tab title, summary and problems bar unaffected; off at once, after a reload, back on, Reset, a second injection; a New York clock reads the same text as local time and agrees with Berlin when the clock is moved on by six hours; ages are not updated by a timer).');
+  console.log('Passed keyboard shortcuts (off by default; h follows Monit\'s Home link from the service, Runtime and log pages and does nothing on the overview, also in wall mode; r follows the banner\'s Runtime link on the overview and does nothing elsewhere; s opens and closes the settings panel with the gear\'s focus handling; / focuses and selects the service filter box without letting the browser\'s own find open, and does nothing, leaving the default alone, when there is no box; ignored with Ctrl, Alt or Meta, on repeats, with Shift, while composing, when another handler used the key, and in a text area, filter box, panel checkbox, input, select or editable element; one listener, removed by switching off and by Reset, none after a reload with it off, none on About, error or lookalike pages, one toggle after a second injection), plus service filter (off by default; on the overview only, one labelled search box after the problems bar, else the summary, else the banner, in whichever order the features are switched on; typing hides the rows whose names do not contain the text, ignoring case and surrounding spaces, with emptied tables and their headers, and shows the count; clearing restores everything; composes with problems only both ways and in both switch-off orders, a row problems only hides stays hidden; tab title, summary and problems bar unchanged; text, filtering, focus and caret come back after a reload and focus is not taken when the box had none; blocked session storage does not throw; Escape clears then leaves the box without closing the settings panel or leaving wall mode; Enter sends nothing; no box on other pages; off, Reset and a second injection; Monit\'s markup as served; quiet in both themes, at 375px and in wall mode), plus seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset), plus relative times (on by default; on the controlled clock and zone: both date forms at 30 s, 3 min, 59 min, 2 h, 47 h, 48 h and 3 days read just now, N min ago, N h ago and N days ago; 60 s ahead reads just now, 100 s and 5 min ahead get nothing; an impossible date, a wrong weekday, a wrong month name, an uptime, a date with other text, a link or a second line, hour 24, second 60, a one-digit hour and a year out of range get nothing; every date cell keeps Monit\'s own text node, its markup and its text, with one span of ours added after it carrying the original text as its title; none in other tables, About, error or lookalike pages; muted, regular weight, one line, readable in dark and light, scaled in wall mode; tab title, summary and problems bar unaffected; off at once, after a reload, back on, Reset, a second injection; a New York clock reads the same text as local time and agrees with Berlin when the clock is moved on by six hours; ages are not updated by a timer).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

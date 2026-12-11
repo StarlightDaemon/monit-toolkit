@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.22
+// @version      0.3.23
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.22';
+  const VERSION = '0.3.23';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -59,6 +59,7 @@
     { id: 'refresh-countdown', label: 'Refresh countdown', hint: 'Shows when the page was loaded and when it will next reload.', on: false, run: () => refreshCountdown() },
     { id: 'relative-times', label: 'Relative times', hint: 'Adds "3 min ago" after dates. Assumes this browser and the Monit host share a time zone.', on: true, run: () => relativeTimes() },
     { id: 'service-filter', label: 'Service filter', hint: 'A box on the overview that hides services whose names do not match.', on: false, run: ctx => serviceFilter(ctx) },
+    { id: 'keyboard-shortcuts', label: 'Keyboard shortcuts', hint: 'h Home, r Runtime, s settings, / filter.', on: false, run: ctx => keyboardShortcuts(ctx) },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -767,6 +768,42 @@
       for (const el of [...services.map(service => service.row), ...tables]) el.removeAttribute(FILTERED_ATTR);
       clearStored();
     };
+  };
+
+  // keyboard-shortcuts: one keydown listener on the document, on Monit's own pages with a top bar. h follows Monit's Home link (the first link of the
+  // breadcrumb), r follows the link to the Runtime page that Monit puts on the overview (the banner's "running"), s opens or closes the settings panel
+  // as a click on the gear does, / focuses the service-filter box and selects its text. Links are activated, not read and rewritten, so the navigation
+  // is Monit's own; there is no key for the log, because Monit reaches it only by submitting a form with its token, and this script never submits one.
+  // A key is ignored with Ctrl, Alt or Meta held, when it repeats, when something else has already handled it, while composing text, and when typed in an
+  // input, textarea, select or editable element. The letters also do nothing with Shift. preventDefault() is called only for a key that does something.
+  const keyboardShortcuts = ({ nav }) => {
+    if (!nav) return () => {}; // About and error pages have no top bar: nothing to follow, and no keys.
+    const runtimeLink = () => Array.from(document.querySelectorAll('#main a[href]')).find(link => {
+      if (link.closest('[data-monit-toolkit]')) return false;
+      try {
+        const url = new URL(link.getAttribute('href'), location.href);
+        return url.origin === location.origin && url.pathname.endsWith('/_runtime');
+      } catch { return false; }
+    });
+    const onKey = event => {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.defaultPrevented || event.isComposing) return;
+      const target = event.target;
+      if (target instanceof Element && (target.closest('input, textarea, select') || target.isContentEditable)) return;
+      const letter = event.shiftKey ? '' : event.key;
+      let go = null;
+      if (letter === 'h') go = document.querySelector('#main table#header-row') ? null : nav.querySelector('tr > td:first-child a'); // The overview is Home.
+      else if (letter === 'r') go = location.pathname.endsWith('/_runtime') ? null : runtimeLink(); // The Runtime page's own link is to itself.
+      else if (letter === 's') go = document.getElementById(SETTINGS_ID);
+      else if (event.key === '/') go = document.querySelector('#' + FILTER_ID + ' input');
+      if (!go) return;
+      event.preventDefault();
+      if (event.key === '/') {
+        go.focus();
+        go.select();
+      } else go.click();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   };
 
   // log-tail: on the log page, scroll the text area to its end once. When the text is close to Monit's 1 MiB limit the
