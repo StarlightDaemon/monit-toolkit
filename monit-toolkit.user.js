@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.27
+// @version      0.3.28
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.27';
+  const VERSION = '0.3.28';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -1327,12 +1327,18 @@
     // Script features: start each enabled one now; applyTweaks keeps them in step with the switches from here on.
     const running = new Map(); // Feature id -> its cleanup function.
     let loaded = true; // True for the first reconcile below, which starts the features the page loads with.
+    // One feature failing must not stop the others: a `run` that throws counts as started (with nothing to clean up, so it is not tried again
+    // on every later switch; switching it off and on again tries it again), and a cleanup that throws counts as done. Each is logged once.
+    const failed = (f, error) => console.error('Monit Toolkit: ' + f.id + ' failed', error);
     reconcile = () => {
       for (const f of FEATURES) {
         if (!f.run) continue;
-        if (settings[f.id] && !running.has(f.id)) running.set(f.id, f.run({ nav, switchFeature, loaded }) || (() => {}));
-        else if (!settings[f.id] && running.has(f.id)) {
-          running.get(f.id)();
+        if (settings[f.id] && !running.has(f.id)) {
+          let stop;
+          try { stop = f.run({ nav, switchFeature, loaded }); } catch (error) { failed(f, error); }
+          running.set(f.id, stop || (() => {}));
+        } else if (!settings[f.id] && running.has(f.id)) {
+          try { running.get(f.id)(); } catch (error) { failed(f, error); }
           running.delete(f.id);
         }
       }
