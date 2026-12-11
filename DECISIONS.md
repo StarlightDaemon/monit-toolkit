@@ -28,4 +28,9 @@ The script reads one legacy storage key, written by the script it replaced, so t
 
 ## D-005: Script metadata for publication (open)
 
-`@license`, `@homepageURL` and `@supportURL` were added in 0.3.32. `@updateURL` and `@downloadURL` are still open: they wait for the first release.
+`@license`, `@homepageURL` and `@supportURL` were added in 0.3.32. `@updateURL` and `@downloadURL` are still open. The hosting site's "latest release" address does not serve pre-releases, so they wait for the first release that is not a pre-release.
+
+## D-006: Pre-releases at feature milestones (closed)
+
+Decided by the owner on 2026-12-11: every major feature jump gets a tagged pre-release, including the ones already in the history; none is a 1.0-style release. The milestones are listed in `docs/releases/index.txt`, with the notes for each beside it. Each tag sits on the commit of its version on `main`, and each release carries the userscript as it was at that tag. `tools/publish-releases.sh` creates the releases from those files.
+

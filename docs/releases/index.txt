@@ -1,0 +1,6 @@
+v0.3.2|Monit Toolkit 0.3.2: works on any Monit dashboard
+v0.3.5|Monit Toolkit 0.3.5: settings panel and no white flash
+v0.3.12|Monit Toolkit 0.3.12: the overview at a glance
+v0.3.17|Monit Toolkit 0.3.17: safer actions, light mode and narrow screens
+v0.3.24|Monit Toolkit 0.3.24: tools for watching the dashboard
+v0.3.32|Monit Toolkit 0.3.32: fixes from testing on Monit's real pages
