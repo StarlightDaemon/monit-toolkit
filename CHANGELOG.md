@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.32] — 2026-12-11
+
+- **Script metadata added, no behaviour change.** The userscript header gains `@license MIT`, `@homepageURL` and `@supportURL`, which point at the public repository and its issue tracker. `@namespace` is deliberately unchanged (`monit-toolkit`): a new namespace would make a second entry in the userscript manager. `@updateURL` and `@downloadURL` are not added: update addresses wait for the first release.
+- **Tests:** a static check near the start of `tests/browser.mjs` reads the script as text and asserts the namespace, the licence, the two addresses, that the header has no `@updateURL` or `@downloadURL`, that `@grant` is `none` and that `@version` equals the `VERSION` constant.
+
 ## [0.3.31] — 2026-12-11
 
 - **The gray dash in light mode is darker.** Found by the real-Monit bench: on a program page (`/ok-program`) Monit writes an empty value as a `td.gray-text` holding `-`, in its own `#999`, which is 2.8:1 against white, under the 3:1 the bench asks for. The owner asked for it to be darkened, just enough. Now `#808080` (about 3.9:1 on white) in light mode, with **Readable pills in light mode** on (`pills-light`, on by default); it is a rule for the cell itself (`#main td.gray-text`), so status spans are untouched and it works whether or not **Status pills** is on. Dark mode, and light mode with that switch off, keep Monit's own colour.

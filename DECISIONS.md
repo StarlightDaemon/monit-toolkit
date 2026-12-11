@@ -4,7 +4,7 @@ IDs never change. Status words: `open`, `held: <who>`, `closed`.
 
 ## D-001: Public repository (closed)
 
-Decided by the owner on 2026-12-11: this repository is public. It was created on that day as a local repository; creating the hosted repository and the first push are separate steps that need the owner's approval.
+Decided by the owner on 2026-12-11: this repository is public. It was created on that day as a local repository; creating the hosted repository and the first push are separate steps that need the owner's approval. It was published on 2026-12-11 as `StarlightDaemon/monit-toolkit`.
 
 ## D-002: History imported from version folders, with private details replaced (closed)
 
@@ -28,4 +28,4 @@ The script reads one legacy storage key, written by the script it replaced, so t
 
 ## D-005: Script metadata for publication (open)
 
-The userscript header has no `@license`, `@homepageURL`, `@updateURL` or `@downloadURL` yet. They need the hosted repository's address, so they are added as their own version once it exists.
+`@license`, `@homepageURL` and `@supportURL` were added in 0.3.32. `@updateURL` and `@downloadURL` are still open: they wait for the first release.

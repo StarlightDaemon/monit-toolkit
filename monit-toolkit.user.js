@@ -1,13 +1,16 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.31
+// @version      0.3.32
+// @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
 // @noframes
 // @grant        none
 // @run-at       document-start
+// @homepageURL  https://github.com/StarlightDaemon/monit-toolkit
+// @supportURL   https://github.com/StarlightDaemon/monit-toolkit/issues
 // ==/UserScript==
 
 (() => {
@@ -19,7 +22,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.31';
+  const VERSION = '0.3.32';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';

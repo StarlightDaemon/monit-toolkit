@@ -8,6 +8,24 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const source = await readFile(new URL('../monit-toolkit.user.js', import.meta.url), 'utf8');
+// Script metadata (0.3.32), a static check on the header text. The namespace stays as it is: a new one would make a second entry in the userscript manager.
+{
+  const header = source.match(/^\/\/ ==UserScript==\r?\n([\s\S]*?)^\/\/ ==\/UserScript==/m)[1];
+  const keys = new Map();
+  for (const line of header.split(/\r?\n/)) {
+    const found = line.match(/^\/\/ @(\S+)(?:\s+(.*?))?\s*$/);
+    if (found) keys.set(found[1], [...(keys.get(found[1]) || []), found[2] || '']);
+  }
+  const one = (name) => { assert.equal((keys.get(name) || []).length, 1, 'the header has exactly one @' + name); return keys.get(name)[0]; };
+  assert.equal(one('namespace'), 'monit-toolkit', 'the namespace is unchanged');
+  assert.equal(one('license'), 'MIT', 'the licence is MIT');
+  assert.equal(one('homepageURL'), 'https://github.com/StarlightDaemon/monit-toolkit');
+  assert.equal(one('supportURL'), 'https://github.com/StarlightDaemon/monit-toolkit/issues');
+  assert.equal(keys.has('updateURL'), false, 'no @updateURL before the first release');
+  assert.equal(keys.has('downloadURL'), false, 'no @downloadURL before the first release');
+  assert.equal(one('grant'), 'none');
+  assert.equal(source.match(/const VERSION = '([^']+)'/)[1], one('version'), '@version equals the VERSION constant');
+}
 // pause-refresh holds Monit's reload only while the page is younger than HOLD_MAX_MS. The shipped constant is 540 seconds; to see the
 // deadline without waiting nine minutes, pages whose path starts with /pt- run a test copy of the script in which that one constant
 // is six seconds. The copy is built here by one textual replacement, and the two asserts below show it differs from the script in that alone.
