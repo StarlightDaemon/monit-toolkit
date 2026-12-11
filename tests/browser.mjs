@@ -9,6 +9,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const source = await readFile(new URL('../monit-toolkit.user.js', import.meta.url), 'utf8');
 const origin = 'https://monit.example.test:2812';
+// The pages' clock. Date and performance.now start from this instant (a Thursday, 14:03:12.500 in Europe/Berlin, which is UTC+1 in
+// December) and run on from there; window.clockSkew moves both forward. The browser's time zone is set to Europe/Berlin over
+// DevTools, so nothing here depends on the machine's date or time zone.
+const clockBase = Date.UTC(2026, 11, 11, 13, 3, 12, 500);
+const clockZone = 'Europe/Berlin';
 const pref = 'monit-toolkit.theme.v1';
 const legacyPref = 'sentinel01.monit-dark.theme.v1';
 const legacyOrigin = 'http://legacy.example.test:2812';
@@ -26,6 +31,28 @@ pages.set('/refresh', pages.get('/').replace('content="60"', 'content="1"'));
 pages.set('/_ping', 'pong');
 pages.set('/plain', pages.get('/'));
 pages.set('/xml', '<sample/>');
+// refresh-countdown pages: the overview with the refresh tag written in other ways. Chrome would act on a short or zero interval, so the
+// first request for each of these is served and any later one (Monit's own reload, or a zero-delay refresh) is answered "204 No Content",
+// which leaves the page where it is. The fixture tag is <meta http-equiv="refresh" content="60">.
+const refreshTag = '<meta http-equiv="refresh" content="60">';
+const refreshPages = {
+  '/rc-upper': '<META HTTP-EQUIV=REFRESH CONTENT=60>', '/rc-mixed': '<Meta Http-Equiv="Refresh" Content="60">',
+  '/rc-semi': '<meta http-equiv="refresh" content="60; url=/">', '/rc-space': '<meta http-equiv=refresh content=" 60 ">',
+  '/rc-5': '<meta http-equiv="refresh" content="5">', '/rc-9': '<meta http-equiv="refresh" content="9">',
+  '/rc-10': '<meta http-equiv="refresh" content="10">',
+  '/rc-abc': '<meta http-equiv="refresh" content="abc">', '/rc-neg': '<meta http-equiv="refresh" content="-5">',
+  '/rc-zero': '<meta http-equiv="refresh" content="0">', '/rc-empty': '<meta http-equiv="refresh" content="">',
+  '/rc-none': '<meta http-equiv="refresh">', '/rc-float': '<meta http-equiv="refresh" content="1.5">',
+  '/rc-junk': '<META HTTP-EQUIV=REFRESH CONTENT=60abc>', '/rc-url': '<meta http-equiv="refresh" content="url=/">',
+  '/rc-huge': '<meta http-equiv="refresh" content="99999999999999999999">',
+};
+const guarded = new Set(['/rc-ok', ...Object.keys(refreshPages)]);
+for (const [path, tag] of Object.entries(refreshPages)) {
+  assert.ok(pages.get('/').includes(refreshTag));
+  pages.set(path, pages.get('/').replace(refreshTag, tag));
+}
+pages.set('/rc-ok', pages.get('/'));
+let permit = null; // The one guarded path whose next request is a visit.
 pages.set('/frame', '<iframe src="/sample-worker"></iframe>');
 pages.set('/storage', pages.get('/'));
 // Tall action pages: many status rows push Monit's #buttons table below the bottom of the window.
@@ -109,6 +136,7 @@ pages.set('/monit/_about', pages.get('/_about'));
 // Lookalikes that must stay untouched.
 pages.set('/lookalike-nav', '<html><head><title>Docs</title></head><body><div id="main"><table id="nav"><tr><td><p class="right"><a href="_about">About us</a></p></td></tr></table></div></body></html>');
 pages.set('/lookalike-about', pages.get('/_about'));
+pages.set('/lookalike-refresh', pages.get('/lookalike-nav').replace('<head>', '<head>' + refreshTag));
 pages.set('/lookalike-buttons', pages.get('/lookalike-nav').replace('</table>', '</table><table id="buttons"><tr><td>' + stopForm.replace('"sample-worker"', '"/sample-worker"') + '</td></tr></table>'));
 pages.set('/other/_about', pages.get('/_about').replace('monit 6.1.0', 'nginx 1.0'));
 pages.set('/lookalike-error', pages.get('/missing').replace('>Monit</font>', '>nginx</font>'));
@@ -155,7 +183,9 @@ async function respond(event) {
     return command('Fetch.fulfillRequest', { requestId, responseCode: 200,
       responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }], body: Buffer.from(postedPage).toString('base64') });
   }
-  if (document) requests.push(request.url);
+  if (document && guarded.has(url.pathname) && permit !== url.pathname)
+    return command('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: [] });
+  if (document) { requests.push(request.url); permit = null; }
   const type = { '/plain': 'text/plain', '/xml': 'text/xml' }[url.pathname] || 'text/html';
   await command('Fetch.fulfillRequest', {
     requestId, responseCode: icon ? 204 : ({ '/missing': 403, '/bad': 400 }[url.pathname] || 200),
@@ -207,6 +237,7 @@ async function until(expression) {
 async function visit(path, site = origin) {
   const url = site + path;
   expectedDocuments.push(url);
+  if (guarded.has(path)) permit = path;
   await evaluate('window.fixtureReady = false'); // A visit to the address already showing must wait for its own load.
   await command('Page.navigate', { url });
   await until('location.href === ' + JSON.stringify(url) + ' && window.fixtureReady');
@@ -236,8 +267,8 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode'];
-const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown'];
+const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
 const defaultTweaks = tweaksOf(defaultIds);
@@ -537,6 +568,7 @@ try {
   ({ sessionId } = await command('Target.attachToTarget', { targetId, flatten: true }));
   await command('Page.enable');
   await command('Runtime.enable');
+  await command('Emulation.setTimezoneOverride', { timezoneId: clockZone });
   await command('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `
     if (location.pathname === '/storage')
@@ -556,6 +588,17 @@ try {
     { const add = document.addEventListener.bind(document), remove = document.removeEventListener.bind(document);
       document.addEventListener = (type, ...rest) => { if (type === 'keydown') window.keyListeners++; return add(type, ...rest); };
       document.removeEventListener = (type, ...rest) => { if (type === 'keydown') window.keyListeners--; return remove(type, ...rest); }; }
+    // The pages' clock (see clockBase): Date and performance.now run on from a fixed start, and window.clockSkew moves both forward.
+    window.clockSkew = 0;
+    { const RealDate = Date, real = performance.now.bind(performance);
+      const wall = () => ${clockBase} + real() + window.clockSkew;
+      performance.now = () => real() + window.clockSkew;
+      window.Date = class extends RealDate { constructor(...args) { if (args.length) super(...args); else super(wall()); } static now() { return wall(); } }; }
+    // The intervals set and not yet cleared (refresh-countdown must leave none behind).
+    window.intervals = new Set();
+    { const set = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
+      window.setInterval = (...args) => { const id = set(...args); window.intervals.add(id); return id; };
+      window.clearInterval = id => { window.intervals.delete(id); return clear(id); }; }
     // The script is injected at new-document time, so its early phase runs while <html> may not exist.
     ${source}
     // Registered after the script's own observer, so it sees what the early phase did once <body> exists.
@@ -724,7 +767,7 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -2085,6 +2128,217 @@ try {
     assert.deepEqual(await evaluate('window.barsBefore'), ['table', 'block']);
     await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   }
+  // refresh-countdown: a quiet label with the load time and the time to Monit's next reload. Read-only: the refresh tag is never touched.
+  // The clock is the test's own (clockBase, clockZone); time is moved on with window.clockSkew, which shifts Date and performance.now.
+  {
+    const labelSel = '#monit-toolkit-refresh';
+    const labelText = () => evaluate('document.querySelector("#monit-toolkit-refresh")?.textContent ?? null');
+    const timers = () => evaluate('window.intervals.size');
+    const skewBy = ms => evaluate('window.clockSkew += ' + ms);
+    const loadStart = () => evaluate('performance.getEntriesByType("navigation")[0].loadEventStart');
+    const clockOf = (ms, zone = clockZone) => { // hh:mm:ss on a 24-hour clock in the zone.
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        .formatToParts(ms).map(part => [part.type, part.value]));
+      return parts.hour + ':' + parts.minute + ':' + parts.second;
+    };
+    const shape = /^Updated (\d\d:\d\d:\d\d) \u00b7 next in (\d+) s$/;
+    const seen = async what => {
+      const text = await labelText();
+      const found = shape.exec(text);
+      assert.ok(found, what + ': label text ' + JSON.stringify(text));
+      return { stamp: found[1], left: Number(found[2]) };
+    };
+    const labelUp = () => until('document.readyState === "complete" && document.querySelector("#monit-toolkit-refresh") !== null');
+    const settled = async () => { await until('document.readyState === "complete"'); await delay(200); }; // Past the load event and the ready phase.
+    const metaIntact = path => evaluate('Array.from(document.querySelectorAll("meta[http-equiv]"), m => m.outerHTML).join() === Array.from(new DOMParser().parseFromString(' +
+      JSON.stringify(pages.get(path)) + ', "text/html").querySelectorAll("meta[http-equiv]"), m => m.outerHTML).join() && window.nativeBefore === (' + nativeSnapshot + ')()');
+    const setView = async (width, height) => {
+      await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await until('innerWidth === ' + width + ' && innerHeight === ' + height);
+    };
+    const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    const boxOf = selector => evaluate('(() => { const b = document.querySelector(' + JSON.stringify(selector) + ').getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })()');
+    const seed = on => evaluate('localStorage.setItem(' + JSON.stringify(settingsKey) + ', ' + JSON.stringify(JSON.stringify({ 'refresh-countdown': on })) + ')');
+    await command('Emulation.clearDeviceMetricsOverride');
+    await visit('/', settingsOrigin);
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+    await visit('/', settingsOrigin);
+
+    // Off by default: no label, no timer, not in the early attribute; the clock the pages run on is the test's.
+    assert.equal(await evaluate(box('refresh-countdown') + '.checked'), false, 'off by default');
+    assert.equal((await earlyState()).tweaks.includes('refresh-countdown'), false);
+    assert.equal(await labelText(), null);
+    assert.equal(await timers(), 0);
+    assert.equal(await evaluate('new Date().getFullYear() + "-" + new Date().getMonth() + "-" + new Date().getDate() + " " + new Date().getHours() + " " + Intl.DateTimeFormat().resolvedOptions().timeZone'), '2026-11-11 14 ' + clockZone, 'the page clock is the test clock');
+
+    // Switched on from the panel some time after the page loaded: the true remaining time, not a fresh interval.
+    await settled();
+    await skewBy(20000);
+    await setFeature('refresh-countdown', true);
+    await labelUp();
+    const start = await loadStart();
+    let now = await seen('switched on mid-page');
+    assert.ok(now.left >= 30 && now.left <= 40, 'about 20 s have passed since the load, so about 40 s remain, not 60: ' + now.left);
+    assert.ok([clockOf(clockBase + start - 1), clockOf(clockBase + start), clockOf(clockBase + start + 1)].includes(now.stamp), 'the time shown is when the page loaded: ' + now.stamp + ' for a load at ' + start + ' ms');
+    assert.equal(await timers(), 1, 'one timer while the countdown runs');
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-refresh").length'), 1);
+    assert.equal(await metaIntact('/'), true, 'the refresh tag and all native markup are as served');
+    // Time passes: the number falls, the load time stays.
+    await skewBy(30000);
+    await until('(() => { const m = /next in (\\d+) s/.exec(document.querySelector("#monit-toolkit-refresh").textContent); return m && Number(m[1]) <= 12; })()');
+    const later = await seen('30 s later');
+    assert.ok(later.left < now.left - 25 && later.left >= 0, 'the countdown fell: ' + now.left + ' -> ' + later.left);
+    assert.equal(later.stamp, now.stamp, 'the load time does not change');
+    // It reaches zero, reads "next: now" and never goes below.
+    await skewBy(60000);
+    await until('document.querySelector("#monit-toolkit-refresh").textContent.endsWith("next: now")');
+    assert.equal(await labelText(), 'Updated ' + now.stamp + ' \u00b7 next: now');
+    await skewBy(3600000);
+    await delay(2300); // Two more ticks.
+    assert.equal(await labelText(), 'Updated ' + now.stamp + ' \u00b7 next: now', 'never negative, however late');
+    assert.equal(await metaIntact('/'), true);
+    // Switched off: the label and the timer are gone at once and stay gone; the switch is stored.
+    await setFeature('refresh-countdown', false);
+    assert.equal(await labelText(), null, 'label removed');
+    assert.equal(await timers(), 0, 'no timer of ours remains');
+    assert.equal((await storedSettings())['refresh-countdown'], false);
+    await delay(1300);
+    assert.equal(await labelText(), null, 'nothing brings it back');
+    assert.equal(await timers(), 0);
+    assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("refresh-countdown")'), false);
+    assert.equal(await metaIntact('/'), true);
+    // On again, then across a reload: the early attribute has it, the label shows the full interval, then it counts down.
+    await setFeature('refresh-countdown', true);
+    await labelUp();
+    await setFeature('refresh-countdown', false);
+    await setFeature('refresh-countdown', true);
+    assert.equal(await timers(), 1, 'switching on twice leaves one timer, not two');
+    await visit('/', settingsOrigin);
+    assert.equal((await earlyState()).tweaks.includes('refresh-countdown'), true, 'persisted switch is in the early attribute');
+    assert.equal(await evaluate(box('refresh-countdown') + '.checked'), true);
+    await labelUp();
+    now = await seen('after reload');
+    assert.ok(now.left >= 59, 'a page that has just loaded shows the whole interval (60 or 59): ' + now.left);
+    const start2 = await loadStart();
+    assert.ok([clockOf(clockBase + start2 - 1), clockOf(clockBase + start2), clockOf(clockBase + start2 + 1), clockOf(clockBase + start2 + 100)].includes(now.stamp), 'time of the load: ' + now.stamp + ' for ' + start2 + ' ms');
+    assert.match(now.stamp, /^14:03:\d\d$/, 'the controlled clock and zone: ' + now.stamp);
+    assert.equal(await timers(), 1);
+    // Monit's own text and the label's marks: ours, quiet, titled, not a live region.
+    const marks = await evaluate(`(() => { const e = document.querySelector('#monit-toolkit-refresh');
+      return { ours: e.hasAttribute('data-monit-toolkit'), tag: e.tagName, title: e.title, role: e.getAttribute('role'), live: e.hasAttribute('aria-live'),
+        liveAbove: e.closest('[aria-live], [role=status], [role=alert], [role=log]') !== null, parent: e.parentElement.tagName, kids: e.children.length }; })()`);
+    assert.deepEqual(marks, { ours: true, tag: 'DIV', title: 'Monit reloads this page every 60 seconds', role: null, live: false, liveAbove: false, parent: 'BODY', kids: 0 });
+    // Time passes for real: the number falls.
+    await until('(() => { const m = /next in (\\d+) s/.exec(document.querySelector("#monit-toolkit-refresh").textContent); return m && Number(m[1]) <= 58; })()');
+    assert.equal(await metaIntact('/'), true);
+    await evaluate(source); // A second injection changes nothing.
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-refresh").length'), 1);
+    assert.equal(await timers(), 1);
+
+    // Where it sits and how it looks, in both themes. Normal window (780x380), a narrow phone (375x800) and a wide one.
+    const gearBox = () => boxOf('#monit-toolkit-settings');
+    for (const [width, height] of [[375, 800], [780, 380], [1400, 900]]) {
+      if (width === 780) {
+        await command('Emulation.clearDeviceMetricsOverride');
+        await until('innerWidth !== 375 && innerWidth !== 1400');
+      } else await setView(width, height);
+      const label = await boxOf(labelSel), gear = await gearBox();
+      const [vw, vh] = await evaluate('[innerWidth, innerHeight]');
+      assert.equal(overlap(label, gear), 0, width + ': label and gear do not overlap');
+      assert.ok(label.right <= gear.left - 4, width + ': a gap before the gear: label ' + label.right + ' gear ' + gear.left);
+      assert.ok(label.left >= 8 && label.left <= 16 && Math.abs((vh - label.bottom) - (vh - gear.bottom)) <= 1, width + ': bottom-left, level with the gear: ' + JSON.stringify(label));
+      assert.ok(label.right <= vw && label.top >= 0, width + ': inside the window');
+      // The footer's links: at the normal window size and wider the label covers none of them more than the gear does. (At 375px the
+      // centred footer text is as wide as the window, so any fixed corner label, the gear too, can only sit over part of it.)
+      if (width < 780) continue;
+      await evaluate('scrollTo(0, document.documentElement.scrollHeight)');
+      const links = await evaluate('Array.from(document.querySelectorAll("#footer a"), a => { const b = a.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })');
+      const labelNow = await boxOf(labelSel), gearNow = await gearBox();
+      assert.ok(links.length >= 1);
+      for (const link of links) assert.ok(overlap(labelNow, link) <= overlap(gearNow, link) + .5, width + ': label over a footer link: ' + overlap(labelNow, link));
+      await evaluate('scrollTo(0, 0)');
+    }
+    await command('Emulation.clearDeviceMetricsOverride');
+    await until('innerWidth !== 375 && innerWidth !== 1400');
+    for (const dark of [true, false]) {
+      if ((await evaluate(box('theme') + '.checked')) !== dark) await evaluate(box('theme') + '.click()');
+      const look = await evaluate('(() => { const s = getComputedStyle(document.querySelector("#monit-toolkit-refresh")); return { color: s.color, bg: s.backgroundColor, opacity: Number(s.opacity), page: getComputedStyle(document.body).backgroundColor, size: parseFloat(s.fontSize), display: s.display, position: s.position }; })()');
+      const label = dark ? 'dark' : 'light';
+      assert.notEqual(look.color, look.bg, label + ': text differs from its background');
+      assert.equal(look.position, 'fixed');
+      assert.ok(look.opacity < 1 && look.opacity >= .7, label + ': dimmed like the gear, but not below readable: ' + look.opacity);
+      assert.ok(look.size <= 13, label + ': small');
+      const page = channels(look.page), mix = rgb => rgb.map((v, i) => look.opacity * v + (1 - look.opacity) * page[i]);
+      assert.ok(contrastOf(mix(channels(look.color)), mix(channels(look.bg))) >= 4.5, label + ': dimmed text is readable: ' + contrastOf(mix(channels(look.color)), mix(channels(look.bg))));
+    }
+    // Not printed.
+    await command('Emulation.setEmulatedMedia', { media: 'print' });
+    assert.equal(await style(labelSel, 'display'), 'none', 'hidden in print');
+    await command('Emulation.setEmulatedMedia', { media: '' });
+    assert.notEqual(await style(labelSel, 'display'), 'none');
+    // Wall mode on the overview: the label stays, inside the window and clear of the gear.
+    await setFeature('wall-mode', true);
+    const wall = await evaluate('(() => { const s = getComputedStyle(document.querySelector("#monit-toolkit-refresh")); return [s.display, s.visibility, getComputedStyle(document.querySelector("#footer")).display]; })()');
+    assert.deepEqual(wall, ['block', 'visible', 'none'], 'wall mode hides the footer, not the label');
+    assert.equal(overlap(await boxOf(labelSel), await gearBox()), 0);
+    await setFeature('wall-mode', false);
+
+    // Reset to defaults turns it off: label and timer gone, nothing stored, off after a reload.
+    await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
+    assert.equal(await evaluate(box('refresh-countdown') + '.checked'), false);
+    assert.equal(await labelText(), null);
+    assert.equal(await timers(), 0);
+    assert.equal(await stored(settingsKey), null);
+    await visit('/', settingsOrigin);
+    assert.equal(await labelText(), null);
+    await delay(200);
+    assert.equal(await labelText(), null);
+    assert.equal((await earlyState()).tweaks.includes('refresh-countdown'), false);
+
+    // The refresh tag written in other ways, and the pages that have none. Every case runs with the switch on.
+    const interval = text => /next in (\d+) s$/.exec(text)?.[1];
+    for (const [path, what, expected] of [
+      ['/rc-upper', 'unquoted, upper-case tag', 'full'], ['/rc-mixed', 'mixed-case tag and attributes', 'full'],
+      ['/rc-semi', '"60; url=/"', 'full'], ['/rc-space', 'spaces around the number', 'full'],
+      ['/rc-10', 'an interval of 10 s', 'ten'], ['/rc-9', 'an interval of 9 s', 'short'], ['/rc-5', 'an interval of 5 s', 'short'],
+      ['/rc-abc', '"abc"', 'none'], ['/rc-neg', '"-5"', 'none'], ['/rc-zero', '"0"', 'none'], ['/rc-empty', 'an empty value', 'none'],
+      ['/rc-none', 'no content attribute', 'none'], ['/rc-float', '"1.5"', 'none'], ['/rc-junk', '"60abc"', 'none'],
+      ['/rc-url', '"url=/"', 'none'], ['/rc-huge', 'a number beyond exact integers', 'none'],
+      ['/_about', 'the About page', 'none'], ['/missing', 'an error page', 'none'], ['/bad', 'the other error page', 'none'],
+      ['/lookalike-refresh', 'a page that is not Monit', 'none'],
+    ]) {
+      await seed(true);
+      const errors = failures.length;
+      await visit(path, settingsOrigin);
+      await settled();
+      const text = await labelText();
+      if (expected === 'none') {
+        assert.equal(text, null, what + ': no label');
+        assert.equal(await timers(), 0, what + ': no timer');
+      } else if (expected === 'short') {
+        assert.match(text, /^Updated 14:03:\d\d$/, what + ': only the time');
+        assert.equal(await timers(), 0, what + ': no timer for a short interval');
+      } else {
+        assert.match(text, /^Updated 14:03:\d\d \u00b7 next in \d+ s$/, what);
+        assert.ok(Number(interval(text)) >= (expected === 'ten' ? 9 : 59) && Number(interval(text)) <= (expected === 'ten' ? 10 : 60), what + ': ' + text);
+        assert.equal(await timers(), 1, what);
+      }
+      if (path !== '/lookalike-refresh') assert.equal(await metaIntact(path), true, what + ': the refresh tag is as served');
+      else assert.equal(await bare(), true, what + ': nothing of ours');
+      assert.deepEqual(failures.slice(errors), [], what + ': nothing thrown');
+      if (path === '/rc-upper') assert.equal(await evaluate('document.querySelector("meta[http-equiv]").outerHTML'), '<meta http-equiv="REFRESH" content="60">', 'the tag is still the one Monit wrote');
+    }
+    // The other recognised pages show the interval their own tag gives.
+    for (const [path, wanted] of [['/sample-worker', 60], ['/_runtime', 1000], ['/_viewlog', 100]]) {
+      await visit(path, settingsOrigin);
+      await labelUp();
+      const got = await seen(path);
+      assert.ok(got.left >= wanted - 1 && got.left <= wanted, path + ' ' + got.left);
+      assert.equal(await evaluate('document.querySelector("#monit-toolkit-refresh").title'), 'Monit reloads this page every ' + wanted + ' seconds', path);
+      assert.equal(await metaIntact(path), true, path);
+    }
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  }
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
   for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/lookalike-buttons']) {
     await visit(path);
@@ -2115,7 +2369,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

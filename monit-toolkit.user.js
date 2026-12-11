@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.19
+// @version      0.3.20
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.19';
+  const VERSION = '0.3.20';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -28,6 +28,8 @@
   const JUMP_ID = 'monit-toolkit-jump';
   const WALL_NOTE_ID = 'monit-toolkit-wall-note';
   const WALL_NOTE_MS = 4000;
+  const REFRESH_ID = 'monit-toolkit-refresh';
+  const COUNTDOWN_MIN = 10; // Below this interval a once-a-second countdown would only flicker.
   const PROBLEMS_ID = 'monit-toolkit-problems';
   const SHOW_ATTR = 'data-monit-toolkit-show'; // problems-only: marks a pending row or a table that must stay visible.
   const LOG_NOTICE_BYTES = 1040000; // Monit puts only the first 1,048,576 bytes of the log file on the page.
@@ -51,6 +53,7 @@
     { id: 'narrow-tables', label: 'Narrow-window tables', hint: 'On a narrow window, a wide table scrolls sideways on its own.', on: true },
     { id: 'sticky-bar', label: 'Sticky top bar', hint: 'Keeps the top bar in view while scrolling.', on: false },
     { id: 'wall-mode', label: 'Wall display mode', hint: 'On the overview, hides the bars and enlarges the text. Escape leaves it.', on: false, run: ctx => wallMode(ctx) },
+    { id: 'refresh-countdown', label: 'Refresh countdown', hint: 'Shows when the page was loaded and when it will next reload.', on: false, run: () => refreshCountdown() },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -492,7 +495,35 @@
       border-color: var(--md-border);
       font-family: var(--md-font);
     }
-    @media print { #${SETTINGS_ID}, #${PANEL_ID}, #${JUMP_ID}, #${WALL_NOTE_ID} { display: none !important; } }
+    /* refresh-countdown: a quiet label fixed at the bottom-left, the mirror of the gear's offset (12px, 12px). It stops short of the
+       gear's column, so the two cannot overlap in a narrow window; dimmed like the gear but with a stronger text colour, since it is text. */
+    #${REFRESH_ID} {
+      position: fixed;
+      left: 12px;
+      bottom: 12px;
+      z-index: 2147483000;
+      box-sizing: border-box;
+      max-width: calc(100vw - 72px);
+      padding: 3px 9px;
+      overflow: hidden;
+      border: 1px solid #68788a;
+      border-radius: 5px;
+      background: #f2f5f8;
+      color: #243142;
+      font: 12px/1.5 system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      opacity: .75;
+    }
+    #${REFRESH_ID}:hover { opacity: 1; }
+    html[${ATTR}="dark"] #${REFRESH_ID} {
+      background: var(--md-raised);
+      color: var(--md-text);
+      border-color: var(--md-border);
+      font-family: var(--md-font);
+    }
+    @media print { #${SETTINGS_ID}, #${PANEL_ID}, #${JUMP_ID}, #${WALL_NOTE_ID}, #${REFRESH_ID} { display: none !important; } }
   `;
 
   const valid = value => value === 'light' || value === 'dark';
@@ -727,6 +758,57 @@
       document.removeEventListener('keydown', onKey, true);
       clearTimeout(timer);
       note?.remove();
+    };
+  };
+
+  // refresh-countdown: reads Monit's refresh tag and shows when this page finished loading and when it will next reload. It never
+  // changes the tag or the reload. The interval is the leading whole number of seconds of `content` ("60", "60; url=/", quoted or not);
+  // anything else is no refresh. Elapsed time comes from performance.now (monotonic, from the load event, or from the navigation's
+  // load time when the feature starts on a page that has already loaded); the clock is read only to print the load time.
+  const refreshSeconds = () => {
+    for (const meta of document.querySelectorAll('meta[http-equiv="refresh" i]')) {
+      const found = /^\s*(\d+)\s*(?:[;,\s].*)?$/s.exec(meta.getAttribute('content') ?? '');
+      const seconds = found ? Number(found[1]) : 0;
+      if (Number.isSafeInteger(seconds) && seconds > 0) return seconds;
+    }
+    return 0;
+  };
+  const refreshCountdown = () => {
+    const seconds = refreshSeconds();
+    if (!seconds) return () => {};
+    const pad = n => String(n).padStart(2, '0');
+    let loadAt = 0; // performance.now() value at which the page finished loading.
+    let label = null;
+    let stamp = ''; // The load time as hh:mm:ss, in the browser's local time.
+    let timer = 0;
+    const show = () => {
+      const left = Math.max(0, seconds - Math.floor((performance.now() - loadAt) / 1000));
+      const text = 'Updated ' + stamp + (seconds < COUNTDOWN_MIN ? '' : ' \u00b7 ' + (left ? 'next in ' + left + ' s' : 'next: now'));
+      if (label.textContent !== text) label.textContent = text;
+    };
+    const start = () => {
+      const at = new Date(Date.now() - (performance.now() - loadAt));
+      stamp = pad(at.getHours()) + ':' + pad(at.getMinutes()) + ':' + pad(at.getSeconds());
+      label = own('div', { id: REFRESH_ID, title: 'Monit reloads this page every ' + seconds + (seconds === 1 ? ' second' : ' seconds') });
+      show();
+      document.body.append(label);
+      if (seconds >= COUNTDOWN_MIN) timer = setInterval(show, 1000);
+    };
+    const onLoad = () => {
+      loadAt = performance.now();
+      start();
+    };
+    if (document.readyState === 'complete') {
+      const entry = performance.getEntriesByType('navigation')[0];
+      const t = performance.timing;
+      loadAt = entry ? entry.loadEventStart : t.loadEventStart > 0 ? t.loadEventStart - t.navigationStart : 0;
+      if (!(loadAt > 0 && loadAt <= performance.now())) loadAt = performance.now(); // Load event not recorded yet: it is about now.
+      start();
+    } else window.addEventListener('load', onLoad, { once: true });
+    return () => {
+      window.removeEventListener('load', onLoad);
+      clearInterval(timer);
+      label?.remove();
     };
   };
 
