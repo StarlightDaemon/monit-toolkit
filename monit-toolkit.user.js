@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.8
+// @version      0.3.9
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,17 +19,20 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.8';
+  const VERSION = '0.3.9';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
   // Every switchable feature. `on` is the default; the settings panel overrides it per address.
+  // A feature that runs script has `run({ nav })`, which returns its cleanup function. It starts in the ready phase
+  // on a recognised page when the feature is on, and its cleanup runs when the feature is switched off.
   const FEATURES = [
     { id: 'hide-promo', label: 'Hide M/Monit promotion', hint: 'Blanks the centre of the top bar.', on: true },
     { id: 'align-columns', label: 'Align Status columns', hint: 'Gives every overview table the same first-column width.', on: true },
     { id: 'status-pills', label: 'Status pills', hint: 'Draws status words as small coloured pills.', on: true },
     { id: 'content-width', label: 'Limit content width', hint: 'Caps tables at a comfortable width on very wide screens.', on: true },
     { id: 'compact-rows', label: 'Compact rows', hint: 'Tighter rows, to fit more on screen.', on: false },
+    { id: 'tab-status', label: 'Status in tab title', hint: 'Shows how many services are not OK in the browser tab.', on: true, run: ctx => tabStatus(ctx) },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -361,11 +364,49 @@
   style.id = STYLE_ID;
   style.textContent = css;
 
+  let reconcile = null; // Set in the ready phase, once the panel exists: starts or stops each feature's `run`.
   // The attribute lists the switched-on features; absent when none is on.
   const applyTweaks = () => {
     const on = FEATURES.filter(f => settings[f.id]).map(f => f.id).join(' ');
     if (on) document.documentElement.setAttribute(TWEAK_ATTR, on);
     else document.documentElement.removeAttribute(TWEAK_ATTR);
+    reconcile?.();
+  };
+
+  // Reads every overview data row: { row, name, href, state, pending }. Never writes.
+  // state: failed (any red span), else changed (orange or yellow), else initializing (blue), else unmonitored (gray),
+  // else ok (green), else other. pending: the status cell mentions a queued action ("restart pending").
+  const classifyRows = () => Array.from(document.querySelectorAll('#header-row tr'))
+    .filter(row => !row.querySelector('th') && row.cells.length >= 2)
+    .map(row => {
+      const [first, status] = row.cells;
+      const link = first.querySelector('a');
+      const has = cls => status.querySelector('span.' + cls) !== null;
+      const state = has('red-text') ? 'failed' : has('orange-text') || has('yellow-text') ? 'changed'
+        : has('blue-text') ? 'initializing' : has('gray-text') ? 'unmonitored' : has('green-text') ? 'ok' : 'other';
+      return { row, name: (link || first).textContent.trim(), href: link ? link.getAttribute('href') : null,
+        state, pending: /pending/i.test(status.textContent) };
+    });
+  const notOk = service => service.state === 'failed' || service.state === 'changed';
+
+  // tab-status: the overview shows how many services are not OK; other shell pages show the breadcrumb
+  // (and "(not OK)" on a failing service). About and error pages are left alone. Cleanup restores the title.
+  const tabStatus = ({ nav }) => {
+    const original = document.title;
+    let title = null;
+    if (document.querySelector('#header-row')) {
+      const bad = classifyRows().filter(notOk).length;
+      if (bad) title = '(' + bad + ' not OK) ' + original;
+    } else if (nav) {
+      const crumb = nav.querySelectorAll('tr > td:first-child a')[1]?.textContent.trim();
+      if (crumb) {
+        const status = Array.from(document.querySelectorAll('#status-table tr')).find(r => r.cells[0]?.textContent.trim() === 'Status');
+        const bad = status?.cells[1]?.querySelector('span.red-text, span.orange-text');
+        title = (bad ? '(not OK) ' : '') + crumb + ' \u00b7 ' + original;
+      }
+    }
+    if (title !== null) document.title = title;
+    return () => { if (title !== null) document.title = original; };
   };
 
   // Idempotent. Appends to <html>: <head> may not exist yet.
@@ -511,6 +552,19 @@
     else document.body.prepend(button);
     document.body.append(opener, panel);
     apply();
+    // Script features: start each enabled one now; applyTweaks keeps them in step with the switches from here on.
+    const running = new Map(); // Feature id -> its cleanup function.
+    reconcile = () => {
+      for (const f of FEATURES) {
+        if (!f.run) continue;
+        if (settings[f.id] && !running.has(f.id)) running.set(f.id, f.run({ nav }) || (() => {}));
+        else if (!settings[f.id] && running.has(f.id)) {
+          running.get(f.id)();
+          running.delete(f.id);
+        }
+      }
+    };
+    reconcile();
     // Marks this address as known for the next load. Also carries a legacy choice forward.
     try { if (!valid(localStorage.getItem(KEY))) localStorage.setItem(KEY, theme); } catch { /* No storage. */ }
   };

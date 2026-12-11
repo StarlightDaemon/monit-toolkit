@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.9] — 2026-12-10
+
+- New feature `tab-status` (on by default, switchable in the settings panel): the browser tab's title shows how many services are not OK. On the overview it reads `(N not OK) Monit: <host>` when N services are failed or changed, and is left as Monit wrote it when none are. On a service, Runtime or log page it starts with the page's name (`sample-worker · Monit: <host>`), and a service whose Status row has a red or orange status also gets `(not OK) `. About and error pages are untouched. Switching it off restores the exact original title at once.
+- New shared machinery for script features: a `FEATURES` entry may have `run({ nav })`, returning its cleanup function. A single `reconcile` function, called wherever the tweak attribute is applied once the panel exists, starts enabled features and cleans up disabled ones, including on Reset to defaults. A second injection starts nothing again.
+- New shared helper `classifyRows`: for each overview data row it gives the row, service name, link, a state (`failed`, `changed`, `initializing`, `unmonitored`, `ok`, `other`) from the status cell's colour classes, and whether an action is pending. It only reads.
+- Offline tests: expected titles on the overview, service, runtime and log fixtures; unchanged titles on About, both error pages and every lookalike; variants for all-OK, orange, gray, yellow and multi-status rows; switch off, persistence, back on, reset and second injection. The native-markup snapshot (`form, meta[http-equiv], textarea, a`) now ignores elements inside `[data-monit-toolkit]`, which every element added by script features carries. Default-feature expectations now list `tab-status`; the suite's kill timer is 120 seconds.
+
 ## [0.3.8] — 2026-12-10
 
 - New feature `compact-rows`, the first one that is **off by default**: switch it on in the settings panel for tighter vertical spacing so more fits on screen. It trims only vertical spacing, never left and right padding, and works in dark and light mode. Reset to defaults switches it off again.
