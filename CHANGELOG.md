@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.6] — 2026-12-10
+
+- New feature `status-pills` (on by default, switchable in the settings panel): status words such as OK, Failed or Resource limit matched are drawn as small coloured pills, on the overview tables and on service and runtime pages. A page that shows several statuses in one cell (for example Changed | Resource limit matched) gets one pill each.
+- Only the status spans are pills. Colour classes that sit directly on a table cell (metric values like a red 95.0%, program output, the grey "-") stay plain coloured text. The text colour of a status is exactly what it was in each theme; the pill's border and fill are derived from it. Works in dark and light mode, with no symbols or icons. Rows are no taller than before, and the nowrap on pills is released on narrow windows.
+- Offline tests now check pills in dark and light mode on the overview and service fixtures (rounded, filled, unchanged text colour, all six colour classes, plain values untouched, row height unchanged, switch off and on from the panel, persistence across reload). Tests that listed the default features now include `status-pills`.
+
 ## [0.3.5] — 2026-12-10
 
 - New settings panel. A small gear button sits in the bottom-right corner of every Monit page. It opens a panel with a Dark mode checkbox (the same switch as the top-bar button, always in step with it), one checkbox for each layout tweak, and a Reset to defaults button. Escape or a click elsewhere closes it.

@@ -136,10 +136,10 @@ function nativeSnapshot() {
   return Array.from(document.querySelectorAll(selectors), el => el.outerHTML).join('\n');
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
-const bothTweaks = 'hide-promo align-columns';
+const defaultTweaks = 'hide-promo align-columns status-pills';
 // What the early phase had done by the time <body> appeared.
 const none = { theme: null, tweaks: null, style: false };
-const applied = theme => ({ theme, tweaks: bothTweaks, style: true });
+const applied = theme => ({ theme, tweaks: defaultTweaks, style: true });
 const earlyState = () => evaluate('window.earlyState');
 const bare = () => evaluate('document.documentElement.attributes.length === 0 && ' +
   'document.getElementById("monit-toolkit-style") === null && ' +
@@ -179,6 +179,77 @@ async function tweakChecks(label) {
   assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#header-row tr:first-child > th:first-child"), th => getComputedStyle(th).minWidth)'), ['0px', '0px', '0px'], label + ' narrow');
   await command('Emulation.clearDeviceMetricsOverride');
   await until('innerWidth !== 375'); // Let the viewport settle before the next measurement.
+}
+// Status pills. Only the status spans are pills; colour classes on a cell itself are values and stay plain.
+const statusSpans = ':is(#header-row, #status-table) td > span';
+const plainValues = 'td.right.red-text, td.red-text, td.gray-text, td.red-text pre';
+const statusColours = {
+  dark: { green: 'rgb(119, 223, 155)', red: 'rgb(255, 148, 148)', yellow: 'rgb(244, 214, 117)', orange: 'rgb(255, 183, 126)', blue: 'rgb(145, 197, 255)', gray: 'rgb(174, 186, 201)' },
+  light: { green: 'rgb(0, 255, 0)', red: 'rgb(255, 0, 0)', yellow: 'rgb(255, 255, 0)', orange: 'rgb(255, 136, 0)', blue: 'rgb(0, 0, 255)', gray: 'rgb(153, 153, 153)' },
+};
+const alphaOf = colour => {
+  const m = colour.match(/\/\s*([\d.]+)\)$/) || colour.match(/^rgba\(.*,\s*([\d.]+)\)$/);
+  return m ? Number(m[1]) : 1;
+};
+const look = selector => evaluate('Array.from(document.querySelectorAll(' + JSON.stringify(selector) + '), el => { const s = getComputedStyle(el); return { cls: el.className, text: el.textContent.trim().slice(0, 20), color: s.color, radius: s.borderTopLeftRadius, bg: s.backgroundColor, border: s.borderTopWidth, display: s.display, padding: s.padding, margin: s.margin, lineHeight: s.lineHeight }; })');
+const rowHeights = () => evaluate('Array.from(document.querySelectorAll("#header-row tr, #status-table tr"), r => r.getBoundingClientRect().height)');
+// Flip a feature through its panel checkbox (the panel itself can stay closed).
+async function setFeature(id, on) {
+  if ((await evaluate(box(id) + '.checked')) !== on) await evaluate(box(id) + '.click()');
+  assert.equal(await evaluate(box(id) + '.checked'), on);
+}
+// spanCount: how many status spans the fixture page has; valueCount: how many plain colour-class values.
+async function pillChecks(label, theme, spanCount, valueCount) {
+  const colours = statusColours[theme];
+  const on = await look(statusSpans);
+  assert.equal(on.length, spanCount, label + ' status spans');
+  for (const span of on) {
+    const name = span.cls.replace('-text', '');
+    assert.equal(span.color, colours[name], label + ' ' + span.text + ' keeps its text colour');
+    assert.equal(span.display, 'inline-block', label + ' ' + span.text);
+    assert.notEqual(span.radius, '0px', label + ' ' + span.text + ' rounded');
+    assert.ok(alphaOf(span.bg) > 0, label + ' ' + span.text + ' has a fill: ' + span.bg);
+    assert.equal(span.border, '1px', label + ' ' + span.text + ' border');
+  }
+  const valuesOn = await look(plainValues);
+  assert.equal(valuesOn.length, valueCount, label + ' plain colour values');
+  for (const value of valuesOn) {
+    assert.equal(value.radius, '0px', label + ' ' + value.cls + ' is not a pill');
+    assert.equal(value.display === 'inline-block', false, label + ' ' + value.cls);
+    if (value.cls) assert.equal(alphaOf(value.bg), 0, label + ' ' + value.cls + ' background stays transparent: ' + value.bg);
+  }
+  const heightsOn = await rowHeights();
+  // All six colour classes become pills when they sit in a status cell (the fixtures only carry some of them).
+  await evaluate(`(() => {
+    const row = document.querySelector('#header-row tr, #status-table tr').parentNode.appendChild(document.createElement('tr'));
+    row.id = 'mt-probe';
+    row.append(document.createElement('td'));
+    row.firstChild.innerHTML = ${JSON.stringify(Object.keys(colours).map(n => '<span class="' + n + '-text">' + n + '</span>').join(' '))};
+  })()`);
+  const probed = await look('#mt-probe td > span');
+  assert.equal(probed.length, 6, label);
+  for (const span of probed) {
+    assert.equal(span.color, colours[span.cls.replace('-text', '')], label + ' probe ' + span.cls);
+    assert.equal(span.display + (span.radius !== '0px') + (alphaOf(span.bg) > 0), 'inline-blocktruetrue', label + ' probe ' + span.cls);
+  }
+  await evaluate('document.querySelector("#mt-probe").remove()');
+  // Off: the pill styling goes at once, text colour and row height are unchanged, plain values are untouched.
+  await setFeature('status-pills', false);
+  const off = await look(statusSpans);
+  assert.equal(off.length, spanCount, label);
+  off.forEach((span, i) => {
+    assert.equal(span.color, on[i].color, label + ' colour with the feature off');
+    assert.equal(span.radius, '0px', label + ' ' + span.text + ' pill gone');
+    assert.equal(alphaOf(span.bg), 0, label + ' ' + span.text + ' fill gone');
+    assert.equal(span.display, 'inline', label + ' ' + span.text);
+  });
+  assert.deepEqual(await look(plainValues), valuesOn, label + ' plain values do not change with the feature');
+  const heightsOff = await rowHeights();
+  assert.equal(heightsOff.length, heightsOn.length, label);
+  heightsOn.forEach((h, i) => assert.ok(Math.abs(h - heightsOff[i]) <= 1, label + ' row ' + i + ' height with pills ' + h + ', without ' + heightsOff[i]));
+  await setFeature('status-pills', true);
+  assert.equal((await look(statusSpans))[0].display, 'inline-block', label + ' back on');
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')'); // Leave this origin's storage as found.
 }
 const timer = setTimeout(() => chrome.kill(), 90000);
 try {
@@ -222,7 +293,7 @@ try {
     assert.equal(await style('body', 'backgroundColor'), 'rgb(17, 20, 24)', path);
     assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
     assert.equal(await evaluate(button + '.form'), null, path);
-    assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'hide-promo align-columns', path);
+    assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks, path);
     // Settings button: one, in the bottom-right corner; panel: one, hidden, wired to the button.
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-settings").length'), 1, path);
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel").length'), 1, path);
@@ -260,13 +331,23 @@ try {
       assert.notEqual(await style(idleMetric, 'backgroundColor'), highlight);
       await evaluate(button + '.click()');
       await tweakChecks('dark');
+      await pillChecks('overview dark', 'dark', 4, 1);
       await evaluate(button + '.click()');
       assert.equal(await evaluate(pressed), 'false');
       await tweakChecks('light');
+      await pillChecks('overview light', 'light', 4, 1);
       await evaluate(button + '.click()');
       assert.equal(await evaluate(pressed), 'true');
     }
-    if (path === '/sample-worker') assert.equal(await style('td.red-text pre', 'color'), 'rgb(255, 148, 148)');
+    if (path === '/sample-worker') {
+      assert.equal(await style('td.red-text pre', 'color'), 'rgb(255, 148, 148)');
+      await pillChecks('service dark', 'dark', 2, 3); // Two statuses in one cell: both are pills.
+      await evaluate(button + '.click()');
+      assert.equal(await evaluate(pressed), 'false');
+      await pillChecks('service light', 'light', 2, 3);
+      await evaluate(button + '.click()');
+      assert.equal(await evaluate(pressed), 'true');
+    }
     if (path === '/_runtime') assert.equal(await style('td[style="color:red;"]', 'color'), 'rgb(255, 148, 148)');
     if (path === '/_viewlog') {
       await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -310,7 +391,7 @@ try {
   assert.equal(await panelOpen(), true);
   await evaluate(box('hide-promo') + '.click()');
   assert.equal(await style(promo, 'visibility'), 'visible');
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns');
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns status-pills');
   await evaluate(box('theme') + '.click()');
   assert.equal(await evaluate(pressed), 'true');
   for (const site of otherOrigins) {
@@ -341,13 +422,13 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn) => ({ 'hide-promo': promoOn, 'align-columns': alignOn });
+  const mapOf = (promoOn, alignOn, pillsOn) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
   assert.equal(await panelClosed(), true);
-  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue');
-  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 3);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue');
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 4);
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel button").type + document.querySelector("#monit-toolkit-panel button").textContent'), 'buttonReset to defaults');
   assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel form, #monit-toolkit-panel a, #monit-toolkit-panel textarea").length'), 0);
   const metaVersion = source.match(/^\/\/ @version\s+(\S+)$/m)[1];
@@ -387,24 +468,25 @@ try {
   assert.equal(await evaluate(box('hide-promo') + '.checked'), false);
   assert.equal(await style(promo, 'visibility'), 'visible'); // Applied at once.
   assert.equal(await style('#nav td:first-child', 'visibility'), 'visible');
-  assert.deepEqual(await storedSettings(), mapOf(false, true));
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns');
+  assert.deepEqual(await storedSettings(), mapOf(false, true, true));
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns status-pills');
   assert.equal(await stored(pref), 'dark'); // The theme key is untouched by feature switches.
   // Next load: the switched-off feature never flashes on.
   await visit('/', settingsOrigin);
-  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'align-columns', style: true });
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'align-columns status-pills', style: true });
   assert.equal(await style(promo, 'visibility'), 'visible');
   assert.equal(await evaluate(box('hide-promo') + '.checked'), false);
   assert.equal(await evaluate(box('align-columns') + '.checked'), true);
   await evaluate(box('hide-promo') + '.click()'); // Back on.
   assert.equal(await style(promo, 'visibility'), 'hidden');
-  assert.deepEqual(await storedSettings(), mapOf(true, true));
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), bothTweaks);
-  // Both off: the attribute disappears and the next load applies none.
+  assert.deepEqual(await storedSettings(), mapOf(true, true, true));
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks);
+  // All off: the attribute disappears and the next load applies none.
   await evaluate(box('hide-promo') + '.click()');
   await evaluate(box('align-columns') + '.click()');
+  await evaluate(box('status-pills') + '.click()');
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
-  assert.deepEqual(await storedSettings(), mapOf(false, false));
+  assert.deepEqual(await storedSettings(), mapOf(false, false, false));
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: null, style: true });
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
@@ -437,13 +519,26 @@ try {
   await evaluate(box('theme') + '.click()');
   await evaluate(opener + '.click()');
   await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
-  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked'), true);
+  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked'), true);
   assert.equal(await stored(settingsKey), null);
   await inStep(true);
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), bothTweaks);
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks);
   assert.equal(await style(promo, 'visibility'), 'hidden');
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), applied('dark'));
+  // Status pills through the panel: off at once, remembered, off before the first paint on reload, back on.
+  const pill = 'document.querySelector("#header-row td > span")';
+  assert.equal(await evaluate('getComputedStyle(' + pill + ').display'), 'inline-block');
+  await evaluate(box('status-pills') + '.click()');
+  assert.equal(await evaluate('getComputedStyle(' + pill + ').display + getComputedStyle(' + pill + ').borderTopLeftRadius'), 'inline0px');
+  assert.deepEqual(await storedSettings(), mapOf(true, true, false));
+  await visit('/', settingsOrigin);
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'hide-promo align-columns', style: true });
+  assert.equal(await evaluate(box('status-pills') + '.checked'), false);
+  assert.equal(await evaluate('getComputedStyle(' + pill + ').display'), 'inline');
+  await evaluate(box('status-pills') + '.click()');
+  assert.equal(await evaluate('getComputedStyle(' + pill + ').display'), 'inline-block');
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Narrow viewport: the open panel stays inside it, and scrolls inside itself when the window is short.
   await evaluate(opener + '.click()');
   await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -458,15 +553,16 @@ try {
   await until('innerWidth !== 375');
   // Corrupt or foreign settings load as defaults, without an exception; known ids with booleans still count.
   for (const [raw, tweaks] of [
-    ['not json', bothTweaks], ['[]', bothTweaks], ['null', bothTweaks], ['{"hide-promo":"no","unknown":true}', bothTweaks],
-    ['{"hide-promo":0,"align-columns":null}', bothTweaks], ['{"hide-promo":false,"unknown":true}', 'align-columns'],
+    ['not json', defaultTweaks], ['[]', defaultTweaks], ['null', defaultTweaks], ['{"hide-promo":"no","unknown":true}', defaultTweaks],
+    ['{"hide-promo":0,"align-columns":null}', defaultTweaks], ['{"hide-promo":false,"unknown":true}', 'align-columns status-pills'],
   ]) {
     await evaluate('localStorage.setItem(' + JSON.stringify(settingsKey) + ', ' + JSON.stringify(raw) + ')');
     await visit('/', settingsOrigin);
     assert.deepEqual(await earlyState(), { theme: 'dark', tweaks, style: true }, raw);
     assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), tweaks, raw);
-    assert.equal(await evaluate(box('hide-promo') + '.checked'), tweaks === bothTweaks, raw);
+    assert.equal(await evaluate(box('hide-promo') + '.checked'), tweaks === defaultTweaks, raw);
     assert.equal(await evaluate(box('align-columns') + '.checked'), true, raw);
+    assert.equal(await evaluate(box('status-pills') + '.checked'), true, raw);
   }
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
@@ -495,7 +591,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks.');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) in dark and light.');
 } finally {
   clearTimeout(timer);
   chrome.kill();

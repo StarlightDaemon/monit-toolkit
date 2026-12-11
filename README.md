@@ -1,6 +1,6 @@
 # Monit Toolkit
 
-**Version 0.3.5**
+**Version 0.3.6**
 
 Monit Toolkit refines the native Monit web interface with one dependency-free userscript. It adds a dark mode that makes service status colors, tables, and logs easier to read, plus a few small layout tweaks (see Customization), all switchable from a settings panel on the page. In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
 
@@ -48,6 +48,7 @@ Layout tweaks are independent of the theme: they apply in dark and light mode, a
 |---|---|
 | `hide-promo` | Hides the "Use M/Monit to manage all your Monit instances" text in the middle of the top bar. It is hidden, not removed, so the bar keeps its layout and Home, the version link and the Dark mode button stay put. |
 | `align-columns` | Gives the first column of every overview table the same width so Status lines up across System, Program, Filesystem and Host. The width is `--mt-name-col` (default `200px`, set on `<html>`). Narrow windows release it. |
+| `status-pills` | Default on. Draws status words (OK, Failed, Resource limit matched and the like) as small pills on the overview and service pages: a thin border and a faint fill taken from the text colour, fully rounded, on one line. Several statuses in one cell get one pill each. Only status words are pills; colours on metric values, program output and the grey "-" stay plain text. The text colour is unchanged in each theme, and rows keep their height. Narrow windows let a long status wrap. It has no CSS variable of its own. |
 
 Change `DEFAULT_THEME` to `light` to make the native theme the default for new preferences. Existing stored preferences take precedence. Keep status hues distinct. The toggle's light-mode styling is separate from the dark palette.
 
@@ -77,8 +78,11 @@ On 2026-12-10 the v0.3.4 `node --check` and offline Chrome suite passed with Chr
 
 On 2026-12-10 the v0.3.5 `node --check` and offline Chrome suite passed with Chrome for Testing. The suite checked, on all seven synthetic layouts, one settings button in the bottom-right corner and one hidden panel; opening by mouse and by Tab and Enter with focus on the first checkbox; closing by Escape (focus back on the button), a second click and a press elsewhere; switches applying at once and persisting, with a switched-off feature absent from the early state on the next load; the Dark mode checkbox and top-bar button staying in step both ways; Reset to defaults; corrupt stored settings; blocked storage; the open panel inside a 375px viewport and scrolling inside itself in a short window; the panel's version matching the script's `@version`; and no button or panel on lookalike pages, a ping reply or inside a frame. Scratch copies in which the early phase ignored stored settings, the panel's Dark mode checkbox left the top-bar button unchanged, Escape did nothing, or the settings reader accepted non-boolean values each made a matching assertion fail. Userscript managers, real dashboards, real painting and Monit's automatic refresh on a live page were not exercised.
 
+On 2026-12-10 the v0.3.6 `node --check` and offline Chrome suite passed with Chrome for Testing. The suite checked, in dark and light mode, on the overview and service fixtures, that each status span is rounded, filled and bordered with its text colour unchanged (all six colour classes, using spans added by the test for the two the fixtures lack), that both statuses in the service page's two-status cell are pills, that metric cells, program output and the grey "-" are not, that every table row has the same height with pills on and off, and that the Status columns still line up. It also checked that switching `status-pills` off in the panel removes the styling at once and that the choice survives a reload (the early state on the next load lacks the feature). Existing checks that listed the default features now list `status-pills`. Scratch copies without the pill rule, with the negative margin that keeps row height removed and the line height raised, and with the rule widened to colour classes on cells each made a matching assertion fail. Userscript managers, real dashboards and real painting were not exercised.
+
 ### Remaining acceptance checks
 
+- On the live overview and service pages, confirm every status becomes a pill. The fixtures are synthetic, so a status that Monit emits without a `span` would stay plain. Confirm pills are readable in light mode, including yellow, which is faint on white in Monit's own palette.
 - On the live dashboard, confirm the settings button does not cover footer links or table content at the usual window size, that the panel is readable in dark and light mode, and that a switched-off feature stays off across Monit's automatic refresh.
 
 - Watch several refresh cycles on the live dashboard in Firefox with Violentmonkey, and in Tampermonkey, to confirm there is no white flash. Whether a manager injects before the first paint depends on the browser and the manager, and this suite cannot show it.
