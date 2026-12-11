@@ -37,14 +37,14 @@ for (const [path, fixture] of Object.entries({
 })) {
   pages.set(path, await readFile(new URL('fixtures/' + fixture + '.html', import.meta.url), 'utf8'));
 }
-pages.set('/refresh', pages.get('/').replace('content="60"', 'content="1"'));
+pages.set('/refresh', pages.get('/').replace('CONTENT=60', 'CONTENT=1'));
 pages.set('/_ping', 'pong');
 pages.set('/plain', pages.get('/'));
 pages.set('/xml', '<sample/>');
 // refresh-countdown pages: the overview with the refresh tag written in other ways. Chrome would act on a short or zero interval, so the
 // first request for each of these is served and any later one (Monit's own reload, or a zero-delay refresh) is answered "204 No Content",
 // which leaves the page where it is. The fixture tag is <meta http-equiv="refresh" content="60">.
-const refreshTag = '<meta http-equiv="refresh" content="60">';
+const refreshTag = "<meta HTTP-EQUIV='REFRESH' CONTENT=60>"; // As Monit 6.1.0 writes it (see references/monit-6.1.0-pages): upper case, the value unquoted.
 const refreshPages = {
   '/rc-upper': '<META HTTP-EQUIV=REFRESH CONTENT=60>', '/rc-mixed': '<Meta Http-Equiv="Refresh" Content="60">',
   '/rc-semi': '<meta http-equiv="refresh" content="60; url=/">', '/rc-space': '<meta http-equiv=refresh content=" 60 ">',
@@ -68,20 +68,20 @@ const pausePaths = new Set();
 const pauseRequests = []; // { method, path, url, body } for every document request to a pause page, in order.
 const refreshOf = (html, seconds) => {
   assert.ok(html.includes(refreshTag));
-  return html.replace(refreshTag, '<meta http-equiv="refresh" content="' + seconds + '">');
+  return html.replace(refreshTag, "<meta HTTP-EQUIV='REFRESH' CONTENT=" + seconds + '>');
 };
 const pausePage = (path, html) => { pages.set(path, html); pausePaths.add(path); };
 for (const [path, seconds] of [['/pr-2', 2], ['/pr-300', 300], ['/pt-300', 300]]) pausePage(path, refreshOf(pages.get('/'), seconds));
 pausePage('/pr-hold', refreshOf(pages.get('/'), 300).replace('</body>', '<img src="/pr-hold.gif" alt=""></body>')); // Its image is held back by the harness, so the load event waits.
 pausePage('/pr-svc', refreshOf(pages.get('/sample-worker'), 300));
-pausePage('/pr-filter', refreshOf(pages.get('/'), 300).replace(/<table id="header-row">[\s\S]*<\/table>(?=\s*<\/center>)/, [
+pausePage('/pr-filter', refreshOf(pages.get('/'), 300).replace(/<table id='header-row'>[\s\S]*<\/table>(?=\s*<\/center>)/, [
   '<table id="header-row"><tr><th class="left first">Process</th><th class="left">Status</th><th class="right">CPU</th></tr>',
   '<tr><td><a href="sample-worker">sample-worker</a></td><td><span class="green-text">OK</span></td><td class="right">-</td></tr>',
   '<tr><td><a href="nginx-front">nginx-front</a></td><td><span class="green-text">OK</span></td><td class="right">-</td></tr></table>'].join('')));
 // The log page is first reached by a form POST; this overview is reached the same way: a form here POSTs to /pr-post, which answers a POST and a GET alike.
 pausePage('/pr-form', refreshOf(pages.get('/'), 300).replace('</body>', '<form id="go" method="POST" action="/pr-post"><input type="submit" value="Go"></form></body>'));
 pausePage('/pr-post', refreshOf(pages.get('/'), 300));
-for (const path of pausePaths) assert.ok(pages.get(path).includes('</center>') && pages.get(path).includes('<meta http-equiv="refresh" content="'), path);
+for (const path of pausePaths) assert.ok(pages.get(path).includes('</center>') && /<meta HTTP-EQUIV='REFRESH' CONTENT=\d+>/.test(pages.get(path)), path);
 const heldImages = []; // Requests for /pr-hold.gif, held until the test lets them go.
 const tinyGif = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 let permit = null; // The one guarded path whose next request is a visit.
@@ -90,7 +90,7 @@ pages.set('/storage', pages.get('/'));
 // service-filter: an overview of nine services in three tables; names chosen so that "wor" matches in two tables and not in the third (and "WORK" in another case).
 const filterRow = (name, status, extra = '<td class="right">-</td>') => '<tr><td><a href="' + name + '">' + name + '</a></td><td><span class="' + status + '-text">' + (status === 'green' ? 'OK' : status === 'red' ? 'Resource limit matched' : 'Initializing') + '</span></td>' + extra + '</tr>';
 const filterTable = (title, ...rows) => '<table id="header-row">\n      <tr><th class="left first">' + title + '</th><th class="left">Status</th><th class="right">CPU</th></tr>\n      ' + rows.join('\n      ') + '\n    </table>';
-pages.set('/filter', pages.get('/').replace(/<table id="header-row">[\s\S]*<\/table>(?=\s*<\/center>)/, [
+pages.set('/filter', pages.get('/').replace(/<table id='header-row'>[\s\S]*<\/table>(?=\s*<\/center>)/, [
   filterTable('System', filterRow('fixture-node', 'green'), filterRow('file-store', 'green')),
   filterTable('Process', filterRow('sample-worker', 'red'), filterRow('sample-idle', 'blue'), filterRow('worker-queue', 'green'), filterRow('nginx-front', 'green')),
   filterTable('Program', filterRow('sample-check', 'green', '<td class="right">10 Dec 2026 08:00:00</td>'), filterRow('backup-job', 'green'), filterRow('WORK-report', 'green')),
@@ -99,35 +99,35 @@ assert.equal(pages.get('/filter').match(/<tr><td><a /g).length, 9);
 pages.set('/nosession', pages.get('/filter')); // sessionStorage throws on this one (localStorage works).
 // Tall action pages: many status rows push Monit's #buttons table below the bottom of the window.
 const tallRows = Array.from({ length: 60 }, (v, i) => '<tr><td>Row ' + (i + 1) + '</td><td>value ' + (i + 1) + '</td></tr>').join('');
-const growStatus = html => html.replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head + tallRows + end);
+const growStatus = html => html.replace(/(<table id='status-table'>[\s\S]*?)(<\/table>)/, (all, head, end) => head + tallRows + end);
 pages.set('/svc-tall', growStatus(pages.get('/sample-worker')));
 pages.set('/runtime-tall', growStatus(pages.get('/_runtime')));
-pages.set('/svc-tall-readonly', pages.get('/svc-tall').replace(/<table id="buttons">[\s\S]*?<\/table>/, ''));
-pages.set('/svc-tall-noform', pages.get('/svc-tall').replace(/<table id="buttons">[\s\S]*?<\/table>/, '<table id="buttons"><tr><td>No actions are available.</td></tr></table>'));
-pages.set('/svc-tall-nostatus', pages.get('/svc-tall').replace(/<table id="status-table">[\s\S]*?<\/table>/, '<div style="height:2000px">spacer</div>'));
-pages.set('/svc-tall-nested', pages.get('/svc-tall-nostatus').replace('<table id="buttons">', '<div id="buttons-wrap"><table id="buttons">').replace('</tr></table>\n  </center>', '</tr></table></div>\n  </center>'));
+pages.set('/svc-tall-readonly', pages.get('/svc-tall').replace(/<table id='buttons'>[\s\S]*?<\/table>/, ''));
+pages.set('/svc-tall-noform', pages.get('/svc-tall').replace(/<table id='buttons'>[\s\S]*?<\/table>/, `<table id='buttons'><tr><td>No actions are available.</td></tr></table>`));
+pages.set('/svc-tall-nostatus', pages.get('/svc-tall').replace(/<table id='status-table'>[\s\S]*?<\/table>/, '<div style="height:2000px">spacer</div>'));
+pages.set('/svc-tall-nested', pages.get('/svc-tall-nostatus').replace("<table id='buttons'>", `<div id="buttons-wrap"><table id='buttons'>`).replace('</tr></table></center>', '</tr></table></div></center>'));
 // Pill pages carrying all six colour classes in a plain row and a striped row (the stock fixtures lack some classes).
 const sixSpans = ['green', 'red', 'yellow', 'orange', 'blue', 'gray'].map(n => '<span class="' + n + '-text">' + n + '</span>').join(' ');
-pages.set('/pills-all', pages.get('/').replace(/(<table id="header-row">[\s\S]*?)(<\/table>)/, (all, head, end) => head +
+pages.set('/pills-all', pages.get('/').replace(/(<table id='header-row'>[\s\S]*?)(<\/table>)/, (all, head, end) => head +
   '<tr><td><a href="pill-plain">pill-plain</a></td><td>' + sixSpans + '</td><td class="right">-</td></tr>' +
   '<tr class="stripe"><td><a href="pill-stripe">pill-stripe</a></td><td>' + sixSpans + '</td><td class="right">-</td></tr>' + end));
-pages.set('/svc-pills', pages.get('/sample-worker').replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head +
+pages.set('/svc-pills', pages.get('/sample-worker').replace(/(<table id='status-table'>[\s\S]*?)(<\/table>)/, (all, head, end) => head +
   '<tr><td>Plain pills</td><td>' + sixSpans + '</td></tr><tr class="stripe"><td>Striped pills</td><td>' + sixSpans + '</td></tr>' + end));
 // Status variants. The overview fixture has System OK, Process one red and one blue, Program OK.
-const redSpan = '<span class="red-text">Resource limit matched</span>';
-const blueSpan = '<span class="blue-text">Initializing</span>';
-const okSpan = '<span class="green-text">OK</span>';
+const redSpan = "<span class='red-text'>Resource limit matched</span>";
+const blueSpan = "<span class='blue-text'>Initializing</span>";
+const okSpan = "<span class='green-text'>OK</span>";
 const variant = (path, subs) => pages.set(path, subs.reduce((html, [from, to]) => {
   assert.ok(html.includes(from), 'variant ' + path + ' needs ' + from);
   return html.replace(from, to);
 }, pages.get(path.startsWith('/svc') ? '/sample-worker' : path.startsWith('/runtime') ? '/_runtime' : '/')));
-variant('/all-ok', [[redSpan, okSpan], [blueSpan, okSpan], ['class="right red-text"', 'class="right"']]);
+variant('/all-ok', [[redSpan, okSpan], [blueSpan, okSpan], ["class='right red-text'", "class='right'"]]);
 variant('/mixed', [[redSpan, '<span class="orange-text">Changed</span>'], [blueSpan, '<span class="gray-text">Not monitored</span>']]);
 variant('/many', [[redSpan, redSpan + ' | <span class="orange-text">Changed</span>'], [blueSpan, '<span class="yellow-text">Changed</span>'],
-  ['<td><span class="green-text">OK</span></td><td>check passed', '<td><span class="orange-text">Changed</span></td><td>check passed']]);
-variant('/svc-ok', [['<span class="orange-text">Changed</span> | <span class="red-text">Resource limit matched</span>', okSpan]]);
-variant('/svc-red', [['<span class="orange-text">Changed</span> | ', '']]);
-variant('/svc-orange', [[' | <span class="red-text">Resource limit matched</span>', '']]);
+  ["<td class='left'><span class='green-text'>OK</span></td><td class='left short'>check passed", "<td class='left'><span class='orange-text'>Changed</span></td><td class='left short'>check passed"]]);
+variant('/svc-ok', [["<span class='orange-text'>Changed</span> | <span class='red-text'>Resource limit matched</span>", okSpan]]);
+variant('/svc-red', [["<span class='orange-text'>Changed</span> | ", '']]);
+variant('/svc-orange', [[" | <span class='red-text'>Resource limit matched</span>", '']]);
 variant('/other', [[blueSpan, '<span>Waiting</span>']]);
 // narrow-tables: wide variants. Extra unbreakable columns on the Process and Program tables (the first, System, still fits), and a fixed-width
 // block in a service row (the dark theme lets text wrap anywhere, so only a box with a width forces a wide cell in both themes). The
@@ -135,21 +135,21 @@ variant('/other', [[blueSpan, '<span>Waiting</span>']]);
 const extraCells = (row, n = 6) => Array.from({ length: n }, (v, i) => row.includes('<th') ? '<th class="left">Extra ' + (i + 1) + '</th>' :
   '<td style="white-space:nowrap">unbreakable-value-' + (i + 1) + '-unbreakable-value</td>').join('');
 let tableNo = 0;
-pages.set('/wide-overview', pages.get('/').replace(/<table id="header-row">[\s\S]*?<\/table>/g, table => {
+pages.set('/wide-overview', pages.get('/').replace(/<table id='header-row'>[\s\S]*?<\/table>/g, table => {
   if (tableNo++ === 0) return table; // System fits.
   const wide = table.replace(/(<tr[^>]*>)([\s\S]*?)<\/tr>/g, (all, open, body) => open + body + extraCells(body) + '</tr>');
   return tableNo === 2 ? wide.replace('</table>', '<tr><td><a href="sample-ok">sample-ok</a></td><td><span class="green-text">OK</span></td><td class="right">-</td>' + extraCells('<td') + '</tr></table>') : wide;
 }));
-pages.set('/wide-svc', pages.get('/sample-worker').replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head +
+pages.set('/wide-svc', pages.get('/sample-worker').replace(/(<table id='status-table'>[\s\S]*?)(<\/table>)/, (all, head, end) => head +
   '<tr><td>Wide value</td><td><div style="width:900px">a box that is wider than the window</div></td></tr>' + end));
 pages.set('/wide-svc-tall', growStatus(pages.get('/wide-svc')));
 // sticky-bar: tall variants (60 extra rows on the service page; 40 on every overview table; a 90-row log box) and a service page whose
 // native top bar has no background of its own, so the feature's opaque bar colour is what the test sees in light mode.
-pages.set('/tall-overview', pages.get('/').replace(/<\/table>\n    <table id="header-row">|<\/table>\n  <\/center>/g, m => Array.from({ length: 40 }, (v, i) => '<tr><td><a href="row-' + i + '">row-' + i + '</a></td><td>v</td><td>w</td></tr>').join('') + m));
-pages.set('/tall-log', pages.get('/_viewlog').replace('rows="30"', 'rows="90"'));
-pages.set('/tall-svc-clear', pages.get('/svc-tall').replace('#nav { background: #ddd; }', '#nav { background: transparent; }'));
+pages.set('/tall-overview', pages.get('/').replace(/<\/table>(?=<table id='header-row'>)|<\/table>(?=<\/center>)/g, m => Array.from({ length: 40 }, (v, i) => '<tr><td><a href="row-' + i + '">row-' + i + '</a></td><td>v</td><td>w</td></tr>').join('') + m));
+pages.set('/tall-log', pages.get('/_viewlog').replace('rows=30', 'rows=90'));
+pages.set('/tall-svc-clear', pages.get('/svc-tall').replace('#nav {background:#ddd;', '#nav {background:transparent;'));
 let kept = 0;
-pages.set('/one', pages.get('/').replace(/<table id="header-row">[\s\S]*?<\/table>/g, table => kept++ ? '' : table)); // System table only.
+pages.set('/one', pages.get('/').replace(/<table id='header-row'>[\s\S]*?<\/table>/g, table => kept++ ? '' : table)); // System table only.
 // Log pages. Monit puts the first 1,048,576 bytes of the file in the text area; the generated ones carry exact byte counts.
 const logLines = bytes => { // ASCII lines of 64 bytes, cut to exactly `bytes`.
   let text = '';
@@ -164,14 +164,14 @@ pages.set('/log-below', logPage(logLines(1039999)));
 pages.set('/log-utf8', logPage('\u00e9'.repeat(520000))); // 520,000 characters but 1,040,000 bytes.
 pages.set('/log-utf8-below', logPage('\u00e9'.repeat(519999) + 'x')); // 1,039,999 bytes.
 pages.set('/log-off', pages.get('/_viewlog').replace(/<form>[\s\S]*?<\/form>/, '<p>Logging is switched off, so there is nothing to show.</p>'));
-variant('/pending', [['<span class="green-text">OK</span></td><td>check passed', '<span class="green-text">OK</span> - restart pending</td><td>check passed']]);
+variant('/pending', [["<span class='green-text'>OK</span></td><td class='left short'>check passed", "<span class='green-text'>OK</span> - restart pending</td><td class='left short'>check passed"]]);
 pages.set('/other-only', pages.get('/one').replace(okSpan, '<span>Waiting</span>')); // A table whose only status has no colour class.
-variant('/runtime-empty', [['<a href="_runtime">Runtime</a>', '<a href="_runtime"></a>']]);
+variant('/runtime-empty', [["<a href='_runtime'>Runtime</a>", "<a href='_runtime'></a>"]]);
 // confirm-actions variants: read-only users get no #buttons table; a stop form outside #buttons; a lookalike with a #buttons stop form.
 const stopForm = '<form method="POST" action="sample-worker"><input type="hidden" name="securitytoken" value="fixture-only"><input type="hidden" name="action" value="stop"><input type="submit" value="Stop outside"></form>';
-pages.set('/svc-readonly', pages.get('/sample-worker').replace(/<table id="buttons">[\s\S]*?<\/table>/, ''));
-pages.set('/runtime-readonly', pages.get('/_runtime').replace(/<table id="buttons">[\s\S]*?<\/table>/, ''));
-pages.set('/svc-outside', pages.get('/sample-worker').replace('<table id="buttons">', stopForm + '<table id="buttons">'));
+pages.set('/svc-readonly', pages.get('/sample-worker').replace(/<table id='buttons'>[\s\S]*?<\/table>/, ''));
+pages.set('/runtime-readonly', pages.get('/_runtime').replace(/<table id='buttons'>[\s\S]*?<\/table>/, ''));
+pages.set('/svc-outside', pages.get('/sample-worker').replace("<table id='buttons'>", stopForm + "<table id='buttons'>"));
 // Reverse-proxy sub-path.
 pages.set('/monit/', pages.get('/'));
 pages.set('/monit/_about', pages.get('/_about'));
@@ -181,7 +181,7 @@ pages.set('/lookalike-about', pages.get('/_about'));
 pages.set('/lookalike-refresh', pages.get('/lookalike-nav').replace('<head>', '<head>' + refreshTag));
 pages.set('/lookalike-buttons', pages.get('/lookalike-nav').replace('</table>', '</table><table id="buttons"><tr><td>' + stopForm.replace('"sample-worker"', '"/sample-worker"') + '</td></tr></table>'));
 pages.set('/other/_about', pages.get('/_about').replace('monit 6.1.0', 'nginx 1.0'));
-pages.set('/lookalike-error', pages.get('/missing').replace('>Monit</font>', '>nginx</font>'));
+pages.set('/lookalike-error', pages.get('/missing').replace('>monit 6.1.0</font>', '>nginx 1.0</font>'));
 const profile = await mkdtemp(join(tmpdir(), 'mt-chrome-'));
 const chrome = spawn(process.env.CHROME_PATH || 'google-chrome', [
   '--headless', '--disable-background-networking', '--disable-component-update',
@@ -226,7 +226,7 @@ async function respond(event) {
     return command('Fetch.fulfillRequest', { requestId, responseCode: 200,
       responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }], body: Buffer.from(pages.get(url.pathname)).toString('base64') });
   }
-  const icon = url.pathname === '/favicon.ico' && resourceType === 'Other';
+  const icon = url.pathname.endsWith('/favicon.ico') && resourceType === 'Other'; // Monit's <link rel='shortcut icon' href='favicon.ico'>, relative to the page (also under /monit/).
   const document = pages.has(url.pathname) && resourceType === 'Document';
   const post = request.method === 'POST' && document; // A form submission to a fixture address.
   if (!allowedOrigins.has(url.origin) || !(post || (request.method === 'GET' && (icon || document)))) {
@@ -246,6 +246,9 @@ async function respond(event) {
     requestId, responseCode: icon ? 204 : ({ '/missing': 403, '/bad': 400 }[url.pathname] || 200),
     responseHeaders: [{ name: 'Content-Type', value: type + '; charset=utf-8' }],
     body: Buffer.from(icon ? '' : pages.get(url.pathname)).toString('base64'),
+  }).catch(error => {
+    // Monit's pages ask for their favicon after loading; a test that leaves the page at once cancels that request before it is answered. That is not a failure.
+    if (!(icon && error.message === 'Invalid InterceptionId.')) throw error;
   });
 }
 chrome.stdio[4].setEncoding('utf8');
@@ -1691,7 +1694,7 @@ try {
         view: innerWidth, doc: [root.scrollWidth, root.clientWidth], main: [main.scrollWidth, main.clientWidth],
         nav: r(document.querySelector('#nav')), banner: document.querySelector('#header') ? r(document.querySelector('#header')) : null,
         tables: Array.from(document.querySelectorAll('#header-row, #status-table'), t => ({
-          display: getComputedStyle(t).display, box: r(t), scroll: t.scrollWidth, client: t.clientWidth,
+          display: getComputedStyle(t).display, box: r(t), scroll: t.scrollWidth, client: t.clientWidth, bar: getComputedStyle(t).display === 'block' ? t.offsetHeight - t.clientHeight : 0,
           rows: Array.from(t.rows, row => ({ display: getComputedStyle(row).display, cells: Array.from(row.cells, r) })),
         })),
       };
@@ -1757,7 +1760,11 @@ try {
             assert.ok(t.scroll > t.client + 30, label + ' wide table ' + i + ' has sideways content: ' + t.scroll + ' in ' + t.client);
             assert.ok(t.box.left >= -0.5 && t.box.right <= on.view + 0.5, label + ' wide table ' + i + ' box inside the window');
           } else if (band.includes(i)) assert.ok(t.scroll > t.client && t.scroll - t.client <= on.main[1] * 0.06, label + ' borderline table ' + i + ' scrolls only the 5% margin: ' + t.scroll + ' in ' + t.client);
-          else assert.ok(t.scroll <= t.client + 1, label + ' table ' + i + ' fits: ' + t.scroll + ' in ' + t.client);
+          else {
+            assert.ok(t.scroll <= t.client + 1, label + ' table ' + i + ' fits: ' + t.scroll + ' in ' + t.client);
+            // A table that fits gets no scrollbar of its own. (Monit's collapsed 1px cell borders once made the scroll box's inner table 1px too wide: a 15px bar on every status table.)
+            assert.equal(t.bar, 0, label + ' table ' + i + ' fits without a scrollbar of its own');
+          }
         });
         const reached = await reach();
         assert.equal(reached.length, wide.length + band.length, label + ' tables that scroll');
@@ -1788,7 +1795,10 @@ try {
             await setFeature('narrow-tables', false);
             const b = await measure();
             await setFeature('narrow-tables', true);
-            sameTables({ tables: a.tables.filter((t, i) => !wide.includes(i)) }, { tables: b.tables.filter((t, i) => !wide.includes(i)) }, label + ' with ' + id + ' ' + to);
+            // Without align-columns the first column is Monit's own 200px (min-width) and the System table needs about 398px, more than the 356px of its box
+            // at 375px: it is then a wide table too, and compared with the others in the next step.
+            const stuck = id === 'align-columns' ? [...wide, 0] : wide;
+            sameTables({ tables: a.tables.filter((t, i) => !stuck.includes(i)) }, { tables: b.tables.filter((t, i) => !stuck.includes(i)) }, label + ' with ' + id + ' ' + to);
             assert.ok(a.main[0] <= a.main[1], label + ' ' + id + ' no sideways scroll');
             await setFeature(id, !to);
           }
@@ -2060,6 +2070,9 @@ try {
       assert.equal(await shown('#header'), bannerBefore, label + ' the banner stays');
       const big = await sizes();
       for (const k of Object.keys(base)) assert.ok(big[k] >= base[k] * 1.25, label + ' ' + k + ' text is at least 1.25 times as large: ' + base[k] + ' -> ' + big[k]);
+      // Monit's body line height is fixed at 20px: the larger text needs a larger line height too, or a cell that wraps ("Exit value") draws its lines over each other.
+      const ratios = await evaluate(`(() => { const r = s => { const c = getComputedStyle(document.querySelector(s)); return parseFloat(c.lineHeight) / parseFloat(c.fontSize); }; return { td: r('#header-row td'), th: r('#header-row th') }; })()`);
+      assert.ok(ratios.td >= 1.15 && ratios.th >= 1.15, label + ' lines of wrapped cells do not overlap (line height at least 1.15 times the text size): ' + JSON.stringify(ratios));
       assert.deepEqual(await note(), { text: noteText, role: 'status', ours: true, count: 1 }, label + ' notice');
       assert.equal(await keyListeners(), listenersBefore + 1, label + ' one keydown listener added');
       assert.equal(await evaluate('document.title'), titleBefore, label + ' tab title unchanged');
@@ -2969,11 +2982,11 @@ try {
     add('link', '<a href="x">' + dateText(ago(180)) + '</a>', null);
     add('two-lines', dateText(ago(180)) + '<br>second line', null);
     add('bold', '<b>' + dateText(ago(180)) + '</b>', null);
-    const overviewRows = cases.map(([id, html], i) => '<tr' + (i % 2 ? '' : ' class="stripe"') + '><td><a href="ago-' + id + '">ago-' + id + '</a></td><td><span class="green-text">OK</span></td><td>out</td><td class="right" data-case="' + id + '">' + html + '</td><td class="right">0</td></tr>').join('');
-    pages.set('/ago-overview', pages.get('/').replace(/(<tr class="stripe"><td><a href="sample-check">[\s\S]*?)(<\/table>)/, (all, head, end) => head + overviewRows + end));
+    const overviewRows = cases.map(([id, html], i) => '<tr' + (i % 2 ? ' ' : " class='stripe'") + "><td class='left'><a href='ago-" + id + "'>ago-" + id + "</a></td><td class='left'><span class='green-text'>OK</span></td><td class='left short'>out</td><td class='right' data-case='" + id + "'>" + html + "</td><td class='right'>0</td></tr>").join('');
+    pages.set('/ago-overview', pages.get('/').replace(/(<tr class='stripe'><td class='left'><a href='sample-check'>[\s\S]*?)(<\/table>)/, (all, head, end) => head + overviewRows + end));
     const serviceRows = cases.map(([id, html], i) => '<tr' + (i % 2 ? '' : ' class="stripe"') + '><td>Row ' + id + '</td><td data-case="' + id + '">' + html + '</td></tr>').join('');
-    pages.set('/ago-service', pages.get('/sample-worker').replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head + serviceRows + end)
-      .replace('<table id="buttons">', '<table id="elsewhere"><tr><td data-case="elsewhere">' + dateText(ago(180), true) + '</td></tr></table><table id="buttons">'));
+    pages.set('/ago-service', pages.get('/sample-worker').replace(/(<table id='status-table'>[\s\S]*?)(<\/table>)/, (all, head, end) => head + serviceRows + end)
+      .replace("<table id='buttons'>", '<table id="elsewhere"><tr><td data-case="elsewhere">' + dateText(ago(180), true) + "</td></tr></table><table id='buttons'>"));
     pages.set('/ago-lookalike', pages.get('/lookalike-nav').replace('</table>', '</table><table id="header-row"><tr><td data-case="lookalike">' + dateText(ago(180)) + '</td></tr></table>'));
     const expectedOf = new Map(cases.map(([id, , expected]) => [id, expected]));
     expectedOf.set('elsewhere', null);

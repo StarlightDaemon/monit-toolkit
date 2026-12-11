@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.25
+// @version      0.3.26
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.25';
+  const VERSION = '0.3.26';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -279,7 +279,8 @@
     /* wall-mode: the overview only (:has), so every other page keeps its top bar and footer. All of it is CSS, so it is in force before
        the first paint at each reload. The banner stays; the data tables, the summary line and the problems bar are 1.5 times as large. */
     html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) :is(#nav, #footer) { display: none; }
-    html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) table#header-row { font-size: 1.5em; }
+    /* Monit's body has a fixed line height (16px/20px): at 1.5 times the size, lines that wrap in a cell would be drawn over each other. */
+    html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) table#header-row { font-size: 1.5em; line-height: 1.25; }
     html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) :is(#${SUMMARY_ID}, #${PROBLEMS_ID}) { font-size: 20px; }
     html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) #${PROBLEMS_ID} button { font-size: 18px; }
     html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) #${FILTER_ID} { font-size: 20px; }
@@ -314,6 +315,7 @@
       html[${TWEAK_ATTR}~="narrow-tables"] :is(#header-row, #status-table) > tbody {
         display: table;
         width: 100%;
+        box-sizing: border-box; /* Monit's collapsed 1px cell borders (#status-table) stick half a border out of a table's width: without this the tbody is 1px wider than its box and the box gets a scrollbar of its own. */
         table-layout: inherit;
       }
       /* The service page's button row is five forms wide in a table. Dark mode already wraps it (above); the light page did not,
