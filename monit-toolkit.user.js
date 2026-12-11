@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.6
+// @version      0.3.7
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.6';
+  const VERSION = '0.3.7';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -28,6 +28,7 @@
     { id: 'hide-promo', label: 'Hide M/Monit promotion', hint: 'Blanks the centre of the top bar.', on: true },
     { id: 'align-columns', label: 'Align Status columns', hint: 'Gives every overview table the same first-column width.', on: true },
     { id: 'status-pills', label: 'Status pills', hint: 'Draws status words as small coloured pills.', on: true },
+    { id: 'content-width', label: 'Limit content width', hint: 'Caps tables at a comfortable width on very wide screens.', on: true },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -165,7 +166,7 @@
       max-width: 72ch;
     }
     /* Layout tweaks apply in both themes: scoped by TWEAK_ATTR, never by the theme attribute. */
-    html[${TWEAK_ATTR}] { --mt-name-col: 200px; }
+    html[${TWEAK_ATTR}] { --mt-name-col: 200px; --mt-content-width: 1400px; }
     /* hide-promo: blank the centre cell of the three-cell top bar. visibility keeps the layout. */
     html[${TWEAK_ATTR}~="hide-promo"] #main table#nav tr > td:nth-child(2):nth-last-child(2) {
       visibility: hidden;
@@ -187,6 +188,12 @@
       background: color-mix(in srgb, currentColor 14%, transparent);
       line-height: 1.15;
       white-space: nowrap;
+    }
+    /* content-width: cap the data tables and centre them. The top bar, banner, footer and log are not capped. */
+    html[${TWEAK_ATTR}~="content-width"] :is(#header-row, #status-table) {
+      max-width: var(--mt-content-width);
+      margin-left: auto;
+      margin-right: auto;
     }
     @media (max-width: 48rem) {
       html[${TWEAK_ATTR}~="status-pills"] :is(#header-row, #status-table) td > span:is(.green-text, .red-text, .yellow-text, .orange-text, .blue-text, .gray-text) {

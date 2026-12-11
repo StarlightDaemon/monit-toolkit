@@ -136,7 +136,7 @@ function nativeSnapshot() {
   return Array.from(document.querySelectorAll(selectors), el => el.outerHTML).join('\n');
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
-const defaultTweaks = 'hide-promo align-columns status-pills';
+const defaultTweaks = 'hide-promo align-columns status-pills content-width';
 // What the early phase had done by the time <body> appeared.
 const none = { theme: null, tweaks: null, style: false };
 const applied = theme => ({ theme, tweaks: defaultTweaks, style: true });
@@ -251,6 +251,51 @@ async function pillChecks(label, theme, spanCount, valueCount) {
   assert.equal((await look(statusSpans))[0].display, 'inline-block', label + ' back on');
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')'); // Leave this origin's storage as found.
 }
+// Content width. At 1920px the tables stop at --mt-content-width and stay centred; at 1000px the cap changes nothing.
+async function widthChecks(label, columns) {
+  const tables = '#header-row, #status-table';
+  const measure = () => evaluate(`(() => {
+    const view = document.documentElement.clientWidth;
+    const box = el => { const r = el.getBoundingClientRect(); return { width: r.width, left: r.left, right: view - r.right }; };
+    return {
+      view, main: document.querySelector('#main').clientWidth,
+      tables: Array.from(document.querySelectorAll(${JSON.stringify(tables)}), box),
+      nav: box(document.querySelector('#nav')), footer: box(document.querySelector('#footer')),
+      lefts: Array.from(document.querySelectorAll('#header-row tr:first-child > th:nth-child(2)'), th => th.getBoundingClientRect().left),
+    };
+  })()`);
+  const size = async width => {
+    await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await until('innerWidth === ' + width);
+  };
+  await size(1920);
+  // Take <center> out of the picture so the cap's own auto margins have to do the centring.
+  await evaluate('document.querySelectorAll("center").forEach(c => { c.style.textAlign = "left"; })');
+  const wide = await measure();
+  await evaluate('document.querySelectorAll("center").forEach(c => { c.style.textAlign = ""; })');
+  assert.equal(wide.tables.length, columns, label);
+  for (const t of wide.tables) {
+    assert.ok(t.width <= 1400.5 && t.width >= 1399, label + ' table is capped at 1400px: ' + t.width);
+    assert.ok(Math.abs(t.left - t.right) <= 1, label + ' table is centred: ' + t.left + ' / ' + t.right);
+  }
+  assert.ok(wide.nav.width > 1800 && wide.footer.width > 1800, label + ' top bar and footer keep the full width');
+  assert.ok(wide.lefts.length === 0 || (Math.max(...wide.lefts) - Math.min(...wide.lefts) <= 1), label + ' Status columns aligned at 1920px: ' + wide.lefts);
+  await setFeature('content-width', false);
+  const free = await measure();
+  for (const t of free.tables) assert.ok(Math.abs(t.width - free.main * 0.95) <= 1, label + ' off: native 95% width: ' + t.width + ' of ' + free.main);
+  assert.ok(free.nav.width > 1800 && free.footer.width > 1800, label);
+  await setFeature('content-width', true);
+  await size(1000);
+  const on = await measure();
+  await setFeature('content-width', false);
+  const off = await measure();
+  assert.deepEqual(on.tables.map(t => [t.width, t.left]), off.tables.map(t => [t.width, t.left]), label + ' 1000px is the same with the cap on and off');
+  assert.ok(on.tables.every(t => t.width < 1000), label);
+  await setFeature('content-width', true);
+  await command('Emulation.clearDeviceMetricsOverride');
+  await until('innerWidth !== 1000');
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+}
 const timer = setTimeout(() => chrome.kill(), 90000);
 try {
   const { targetInfos } = await command('Target.getTargets');
@@ -332,19 +377,23 @@ try {
       await evaluate(button + '.click()');
       await tweakChecks('dark');
       await pillChecks('overview dark', 'dark', 4, 1);
+      await widthChecks('overview dark', 3);
       await evaluate(button + '.click()');
       assert.equal(await evaluate(pressed), 'false');
       await tweakChecks('light');
       await pillChecks('overview light', 'light', 4, 1);
+      await widthChecks('overview light', 3);
       await evaluate(button + '.click()');
       assert.equal(await evaluate(pressed), 'true');
     }
     if (path === '/sample-worker') {
       assert.equal(await style('td.red-text pre', 'color'), 'rgb(255, 148, 148)');
       await pillChecks('service dark', 'dark', 2, 3); // Two statuses in one cell: both are pills.
+      await widthChecks('service dark', 1);
       await evaluate(button + '.click()');
       assert.equal(await evaluate(pressed), 'false');
       await pillChecks('service light', 'light', 2, 3);
+      await widthChecks('service light', 1);
       await evaluate(button + '.click()');
       assert.equal(await evaluate(pressed), 'true');
     }
@@ -391,7 +440,7 @@ try {
   assert.equal(await panelOpen(), true);
   await evaluate(box('hide-promo') + '.click()');
   assert.equal(await style(promo, 'visibility'), 'visible');
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns status-pills');
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns status-pills content-width');
   await evaluate(box('theme') + '.click()');
   assert.equal(await evaluate(pressed), 'true');
   for (const site of otherOrigins) {
@@ -422,13 +471,13 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
   assert.equal(await panelClosed(), true);
-  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue');
-  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 4);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue');
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 5);
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel button").type + document.querySelector("#monit-toolkit-panel button").textContent'), 'buttonReset to defaults');
   assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel form, #monit-toolkit-panel a, #monit-toolkit-panel textarea").length'), 0);
   const metaVersion = source.match(/^\/\/ @version\s+(\S+)$/m)[1];
@@ -468,25 +517,26 @@ try {
   assert.equal(await evaluate(box('hide-promo') + '.checked'), false);
   assert.equal(await style(promo, 'visibility'), 'visible'); // Applied at once.
   assert.equal(await style('#nav td:first-child', 'visibility'), 'visible');
-  assert.deepEqual(await storedSettings(), mapOf(false, true, true));
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns status-pills');
+  assert.deepEqual(await storedSettings(), mapOf(false, true, true, true));
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'align-columns status-pills content-width');
   assert.equal(await stored(pref), 'dark'); // The theme key is untouched by feature switches.
   // Next load: the switched-off feature never flashes on.
   await visit('/', settingsOrigin);
-  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'align-columns status-pills', style: true });
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'align-columns status-pills content-width', style: true });
   assert.equal(await style(promo, 'visibility'), 'visible');
   assert.equal(await evaluate(box('hide-promo') + '.checked'), false);
   assert.equal(await evaluate(box('align-columns') + '.checked'), true);
   await evaluate(box('hide-promo') + '.click()'); // Back on.
   assert.equal(await style(promo, 'visibility'), 'hidden');
-  assert.deepEqual(await storedSettings(), mapOf(true, true, true));
+  assert.deepEqual(await storedSettings(), mapOf(true, true, true, true));
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks);
   // All off: the attribute disappears and the next load applies none.
   await evaluate(box('hide-promo') + '.click()');
   await evaluate(box('align-columns') + '.click()');
   await evaluate(box('status-pills') + '.click()');
+  await evaluate(box('content-width') + '.click()');
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
-  assert.deepEqual(await storedSettings(), mapOf(false, false, false));
+  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false));
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: null, style: true });
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
@@ -519,7 +569,7 @@ try {
   await evaluate(box('theme') + '.click()');
   await evaluate(opener + '.click()');
   await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
-  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked'), true);
+  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked'), true);
   assert.equal(await stored(settingsKey), null);
   await inStep(true);
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks);
@@ -531,13 +581,26 @@ try {
   assert.equal(await evaluate('getComputedStyle(' + pill + ').display'), 'inline-block');
   await evaluate(box('status-pills') + '.click()');
   assert.equal(await evaluate('getComputedStyle(' + pill + ').display + getComputedStyle(' + pill + ').borderTopLeftRadius'), 'inline0px');
-  assert.deepEqual(await storedSettings(), mapOf(true, true, false));
+  assert.deepEqual(await storedSettings(), mapOf(true, true, false, true));
   await visit('/', settingsOrigin);
-  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'hide-promo align-columns', style: true });
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'hide-promo align-columns content-width', style: true });
   assert.equal(await evaluate(box('status-pills') + '.checked'), false);
   assert.equal(await evaluate('getComputedStyle(' + pill + ').display'), 'inline');
   await evaluate(box('status-pills') + '.click()');
   assert.equal(await evaluate('getComputedStyle(' + pill + ').display'), 'inline-block');
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  // Content width through the panel: off at once, remembered, off before the first paint on reload.
+  const tableMax = 'getComputedStyle(document.querySelector("#header-row")).maxWidth';
+  assert.equal(await evaluate(tableMax), '1400px');
+  await evaluate(box('content-width') + '.click()');
+  assert.equal(await evaluate(tableMax), 'none');
+  assert.deepEqual(await storedSettings(), mapOf(true, true, true, false));
+  await visit('/', settingsOrigin);
+  assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: 'hide-promo align-columns status-pills', style: true });
+  assert.equal(await evaluate(box('content-width') + '.checked'), false);
+  assert.equal(await evaluate(tableMax), 'none');
+  await evaluate(box('content-width') + '.click()');
+  assert.equal(await evaluate(tableMax), '1400px');
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Narrow viewport: the open panel stays inside it, and scrolls inside itself when the window is short.
   await evaluate(opener + '.click()');
@@ -554,7 +617,7 @@ try {
   // Corrupt or foreign settings load as defaults, without an exception; known ids with booleans still count.
   for (const [raw, tweaks] of [
     ['not json', defaultTweaks], ['[]', defaultTweaks], ['null', defaultTweaks], ['{"hide-promo":"no","unknown":true}', defaultTweaks],
-    ['{"hide-promo":0,"align-columns":null}', defaultTweaks], ['{"hide-promo":false,"unknown":true}', 'align-columns status-pills'],
+    ['{"hide-promo":0,"align-columns":null}', defaultTweaks], ['{"hide-promo":false,"unknown":true}', 'align-columns status-pills content-width'],
   ]) {
     await evaluate('localStorage.setItem(' + JSON.stringify(settingsKey) + ', ' + JSON.stringify(raw) + ')');
     await visit('/', settingsOrigin);
@@ -563,6 +626,7 @@ try {
     assert.equal(await evaluate(box('hide-promo') + '.checked'), tweaks === defaultTweaks, raw);
     assert.equal(await evaluate(box('align-columns') + '.checked'), true, raw);
     assert.equal(await evaluate(box('status-pills') + '.checked'), true, raw);
+    assert.equal(await evaluate(box('content-width') + '.checked'), true, raw);
   }
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
@@ -591,7 +655,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) in dark and light.');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light.');
 } finally {
   clearTimeout(timer);
   chrome.kill();

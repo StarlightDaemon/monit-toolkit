@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.7] — 2026-12-10
+
+- New feature `content-width` (on by default, switchable in the settings panel): on very wide screens the overview tables and the service and runtime status table stop growing at 1400px and sit centred, instead of stretching to 95% of the window. On windows narrower than about 1500px nothing changes.
+- The top bar, banner, footer and log view are not capped. The cap is `--mt-content-width` (default `1400px`, set on `<html>` beside `--mt-name-col`).
+- Offline tests now check, in dark and light mode, that at a 1920px viewport every overview table and the service status table is at most 1400px wide and centred (with Monit's own `<center>` neutralised so the feature's own margins do the centring), that the top bar and footer keep the full width, that Status columns still line up, that switching the feature off restores the native 95% width at once, and that at 1000px nothing changes with the feature on or off. Switch and persistence checks cover the new switch. Tests that listed the default features now include `content-width`.
+
 ## [0.3.6] — 2026-12-10
 
 - New feature `status-pills` (on by default, switchable in the settings panel): status words such as OK, Failed or Resource limit matched are drawn as small coloured pills, on the overview tables and on service and runtime pages. A page that shows several statuses in one cell (for example Changed | Resource limit matched) gets one pill each.
