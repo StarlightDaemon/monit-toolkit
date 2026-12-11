@@ -8,6 +8,15 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const source = await readFile(new URL('../monit-toolkit.user.js', import.meta.url), 'utf8');
+// pause-refresh holds Monit's reload only while the page is younger than HOLD_MAX_MS. The shipped constant is 540 seconds; to see the
+// deadline without waiting nine minutes, pages whose path starts with /pt- run a test copy of the script in which that one constant
+// is six seconds. The copy is built here by one textual replacement, and the two asserts below show it differs from the script in that alone.
+const shortHold = 6000;
+const shortSource = source.replace('const HOLD_MAX_MS = 540000;', 'const HOLD_MAX_MS = ' + shortHold + ';');
+assert.equal(source.split('const HOLD_MAX_MS = 540000;').length, 2, 'the shipped script holds for 540 s, set in one place');
+assert.equal(source.split('540000').length, 2, '540000 appears once in the shipped script');
+assert.notEqual(shortSource, source);
+assert.equal(shortSource.replace('const HOLD_MAX_MS = ' + shortHold + ';', 'const HOLD_MAX_MS = 540000;'), source, 'the test copy differs from the shipped script in that constant alone');
 const origin = 'https://monit.example.test:2812';
 // The pages' clock. Date and performance.now start from this instant (a Thursday, 14:03:12.500 in Europe/Berlin, which is UTC+1 in
 // December) and run on from there; window.clockSkew moves both forward. The browser's time zone is set to Europe/Berlin over
@@ -52,6 +61,28 @@ for (const [path, tag] of Object.entries(refreshPages)) {
   pages.set(path, pages.get('/').replace(refreshTag, tag));
 }
 pages.set('/rc-ok', pages.get('/'));
+// pause-refresh pages. Unlike the /rc-* pages these are served on every request, so a 2-second page really reloads; each request for
+// one is recorded apart, in pauseRequests, and not in `requests`. /pr-* run the script, /pt-* the test copy with the short hold.
+const pausePaths = new Set();
+const pauseRequests = []; // { method, path, url, body } for every document request to a pause page, in order.
+const refreshOf = (html, seconds) => {
+  assert.ok(html.includes(refreshTag));
+  return html.replace(refreshTag, '<meta http-equiv="refresh" content="' + seconds + '">');
+};
+const pausePage = (path, html) => { pages.set(path, html); pausePaths.add(path); };
+for (const [path, seconds] of [['/pr-2', 2], ['/pr-300', 300], ['/pt-300', 300]]) pausePage(path, refreshOf(pages.get('/'), seconds));
+pausePage('/pr-hold', refreshOf(pages.get('/'), 300).replace('</body>', '<img src="/pr-hold.gif" alt=""></body>')); // Its image is held back by the harness, so the load event waits.
+pausePage('/pr-svc', refreshOf(pages.get('/sample-worker'), 300));
+pausePage('/pr-filter', refreshOf(pages.get('/'), 300).replace(/<table id="header-row">[\s\S]*<\/table>(?=\s*<\/center>)/, [
+  '<table id="header-row"><tr><th class="left first">Process</th><th class="left">Status</th><th class="right">CPU</th></tr>',
+  '<tr><td><a href="sample-worker">sample-worker</a></td><td><span class="green-text">OK</span></td><td class="right">-</td></tr>',
+  '<tr><td><a href="nginx-front">nginx-front</a></td><td><span class="green-text">OK</span></td><td class="right">-</td></tr></table>'].join('')));
+// The log page is first reached by a form POST; this overview is reached the same way: a form here POSTs to /pr-post, which answers a POST and a GET alike.
+pausePage('/pr-form', refreshOf(pages.get('/'), 300).replace('</body>', '<form id="go" method="POST" action="/pr-post"><input type="submit" value="Go"></form></body>'));
+pausePage('/pr-post', refreshOf(pages.get('/'), 300));
+for (const path of pausePaths) assert.ok(pages.get(path).includes('</center>') && pages.get(path).includes('<meta http-equiv="refresh" content="'), path);
+const heldImages = []; // Requests for /pr-hold.gif, held until the test lets them go.
+const tinyGif = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 let permit = null; // The one guarded path whose next request is a visit.
 pages.set('/frame', '<iframe src="/sample-worker"></iframe>');
 pages.set('/storage', pages.get('/'));
@@ -178,9 +209,22 @@ function command(method, params = {}, session = sessionId) {
     chrome.stdio[3].write(JSON.stringify({ id, sessionId: session, method, params }) + '\0');
   });
 }
+const letGo = async () => { // Lets the held images through, so the page can finish loading.
+  for (const requestId of heldImages.splice(0)) await command('Fetch.fulfillRequest', { requestId, responseCode: 200,
+    responseHeaders: [{ name: 'Content-Type', value: 'image/gif' }], body: tinyGif });
+};
 async function respond(event) {
   const { requestId, request, resourceType } = event;
   const url = new URL(request.url);
+  if (url.pathname === '/pr-hold.gif' && resourceType === 'Image' && request.method === 'GET' && allowedOrigins.has(url.origin)) {
+    heldImages.push(requestId); // Answered later, by letGo().
+    return;
+  }
+  if (pausePaths.has(url.pathname) && resourceType === 'Document' && allowedOrigins.has(url.origin) && ['GET', 'POST'].includes(request.method)) {
+    pauseRequests.push({ method: request.method, path: url.pathname, url: request.url, body: request.postData });
+    return command('Fetch.fulfillRequest', { requestId, responseCode: 200,
+      responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }], body: Buffer.from(pages.get(url.pathname)).toString('base64') });
+  }
   const icon = url.pathname === '/favicon.ico' && resourceType === 'Other';
   const document = pages.has(url.pathname) && resourceType === 'Document';
   const post = request.method === 'POST' && document; // A form submission to a fixture address.
@@ -277,8 +321,8 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'relative-times', 'service-filter', 'keyboard-shortcuts'];
-const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'service-filter', 'keyboard-shortcuts'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'pause-refresh', 'relative-times', 'service-filter', 'keyboard-shortcuts'];
+const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'pause-refresh', 'service-filter', 'keyboard-shortcuts'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
 const defaultTweaks = tweaksOf(defaultIds);
@@ -571,7 +615,7 @@ const unhover = () => command('Input.dispatchMouseEvent', { type: 'mouseMoved', 
 // True when the page's #buttons forms are byte-for-byte what the fixture served.
 const buttonForms = fixture => evaluate('Array.from(document.querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n") === Array.from(new DOMParser().parseFromString(' +
   JSON.stringify(pages.get(fixture)) + ', "text/html").querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n")');
-const timer = setTimeout(() => chrome.kill(), 400000);
+const timer = setTimeout(() => chrome.kill(), 700000);
 try {
   const { targetInfos } = await command('Target.getTargets');
   const targetId = targetInfos.find(t => t.type === 'page').targetId;
@@ -609,13 +653,21 @@ try {
       const wall = () => ${clockBase} + real() + window.clockSkew;
       performance.now = () => real() + window.clockSkew;
       window.Date = class extends RealDate { constructor(...args) { if (args.length) super(...args); else super(wall()); } static now() { return wall(); } }; }
+    // The timeouts set and neither fired nor cleared (pause-refresh must leave none behind).
+    window.timeouts = new Set();
+    { const set = window.setTimeout.bind(window), clear = window.clearTimeout.bind(window);
+      window.setTimeout = (fn, ...rest) => { const id = set((...args) => { window.timeouts.delete(id); return fn(...args); }, ...rest); window.timeouts.add(id); return id; };
+      window.clearTimeout = id => { window.timeouts.delete(id); return clear(id); }; }
     // The intervals set and not yet cleared (refresh-countdown must leave none behind).
     window.intervals = new Set();
     { const set = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
       window.setInterval = (...args) => { const id = set(...args); window.intervals.add(id); return id; };
       window.clearInterval = id => { window.intervals.delete(id); return clear(id); }; }
-    // The script is injected at new-document time, so its early phase runs while <html> may not exist.
+    // The script is injected at new-document time, so its early phase runs while <html> may not exist. Pages under /pt- get the test copy.
+    if (location.pathname.startsWith('/pt-')) (0, eval)(${JSON.stringify(shortSource)});
+    else {
     ${source}
+    }
     // Registered after the script's own observer, so it sees what the early phase did once <body> exists.
     // Either way it runs before the script's ready phase, which waits for a later DOMContentLoaded listener.
     new MutationObserver((records, probe) => {
@@ -782,7 +834,7 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'relative-times': true, 'service-filter': false, 'keyboard-shortcuts': false, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'pause-refresh': false, 'relative-times': true, 'service-filter': false, 'keyboard-shortcuts': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -2355,6 +2407,424 @@ try {
     }
     await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   }
+  // pause-refresh: a button that holds Monit's reload (window.stop()) and later reloads the page itself. Real time, not the skewed clock,
+  // is what the reloads are checked against (a 2-second page really reloads); window.clockSkew is used only to move the page's own idea
+  // of its age (performance.now and Date), which is what the 540-second limit is measured on. The refresh tag is never touched.
+  {
+    const pauseSel = '#monit-toolkit-pause', noteSel = '#monit-toolkit-pause-note', labelSel = '#monit-toolkit-refresh', gearSel = '#monit-toolkit-settings';
+    const hits = (path, method) => pauseRequests.filter(r => r.path === path && (!method || r.method === method)).length;
+    const waitUntil = async (check, what, ms = 9000) => { // Real waiting, with a longer limit than until().
+      for (let waited = 0; waited < ms; waited += 30) {
+        if (await check()) return;
+        await delay(30);
+      }
+      throw Error('Timed out waiting for ' + what);
+    };
+    const state = () => evaluate(`(() => { const b = document.querySelector('#monit-toolkit-pause'); return b && { text: b.textContent, pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, title: b.title }; })()`);
+    const noteText = () => evaluate('document.querySelector("#monit-toolkit-pause-note")?.textContent ?? null');
+    const labelText = () => evaluate('document.querySelector("#monit-toolkit-refresh")?.textContent ?? null');
+    const counters = () => evaluate('[window.intervals.size, window.timeouts.size]');
+    const metaHtml = () => evaluate('Array.from(document.querySelectorAll("meta[http-equiv]"), m => m.outerHTML).join()');
+    const seed = ids => evaluate('localStorage.setItem(' + JSON.stringify(settingsKey) + ', ' + JSON.stringify(JSON.stringify(Object.fromEntries(ids.map(id => [id, true])))) + ')');
+    const noteSeconds = text => { const m = /^Paused · reloads in (\d+):(\d\d)$/.exec(text); assert.ok(m, 'paused text ' + JSON.stringify(text)); return Number(m[1]) * 60 + Number(m[2]); };
+    // A visit that is not counted in `requests`: these pages are recorded in pauseRequests, and they may reload themselves.
+    const visitPause = async (path, site = settingsOrigin) => {
+      const url = site + path;
+      await evaluate('window.fixtureReady = false');
+      await command('Page.navigate', { url });
+      await until('location.href === ' + JSON.stringify(url) + ' && window.fixtureReady');
+    };
+    const enabled = () => waitUntil(async () => (await state())?.disabled === false, 'the button to be enabled');
+    // The page has been reloaded (the marker set on the old page is gone) and has loaded.
+    const mark = () => evaluate('window.oldPage = true');
+    const reloaded = () => waitUntil(() => evaluate('window.oldPage === undefined && window.fixtureReady && document.readyState === "complete"'), 'the reload');
+    const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    const boxOf = selector => evaluate('(() => { const e = document.querySelector(' + JSON.stringify(selector) + '); if (!e) return null; const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })()');
+    const setView = async (width, height) => {
+      await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await until('innerWidth === ' + width + ' && innerHeight === ' + height);
+    };
+    const normalView = async () => {
+      await command('Emulation.clearDeviceMetricsOverride');
+      await until('innerWidth !== 375 && innerWidth !== 1400');
+    };
+    const pressIt = () => evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    const idleTitle = /^Holds Monit's automatic reload for up to 9 minutes/;
+
+    await normalView();
+    await visit('/', settingsOrigin);
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+
+    // Off by default: no button and nothing stopped; the 2-second page reloads on Monit's schedule, as before.
+    await visitPause('/pr-2');
+    assert.equal(await evaluate(box('pause-refresh') + '.checked'), false, 'off by default');
+    assert.equal((await earlyState()).tweaks.includes('pause-refresh'), false);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-pause, #monit-toolkit-pause-note")'), null, 'no button by default');
+    const offHits = hits('/pr-2');
+    await waitUntil(() => hits('/pr-2') >= offHits + 1, 'Monit\'s own reload of the 2-second page');
+
+    // On, not pressed: the button is there, disabled until the page has loaded (its image is held back), enabled after, and Monit still reloads.
+    await seed(['pause-refresh']);
+    await visitPause('/pr-hold');
+    assert.notEqual(await evaluate('document.readyState'), 'complete', 'the page is still loading: its image is held');
+    const early = await state();
+    assert.deepEqual({ ...early, title: 0 }, { text: 'Pause', pressed: 'false', disabled: true, title: 0 }, 'disabled before the load event');
+    await delay(300);
+    assert.equal((await state()).disabled, true, 'still disabled while the page loads');
+    await letGo();
+    await enabled();
+    assert.equal(await evaluate('document.readyState'), 'complete');
+    const hold = await state();
+    assert.deepEqual({ ...hold, title: undefined }, { text: 'Pause', pressed: 'false', disabled: false, title: undefined });
+    assert.match(hold.title, idleTitle);
+    const marks = await evaluate(`(() => { const e = document.querySelector('#monit-toolkit-pause');
+      return { ours: e.hasAttribute('data-monit-toolkit'), tag: e.tagName, type: e.type, form: e.form === null, role: e.getAttribute('role'), live: e.hasAttribute('aria-live'),
+        liveAbove: e.closest('[aria-live], [role=status], [role=alert], [role=log]') !== null, parent: e.parentElement.tagName, count: document.querySelectorAll('#monit-toolkit-pause').length,
+        note: document.querySelector('#monit-toolkit-pause-note') }; })()`);
+    assert.deepEqual(marks, { ours: true, tag: 'BUTTON', type: 'button', form: true, role: null, live: false, liveAbove: false, parent: 'BODY', count: 1, note: null });
+    await evaluate(source); // A second injection changes nothing.
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-pause").length'), 1, 'one button after a second injection');
+    const before2 = hits('/pr-2');
+    await visitPause('/pr-2');
+    await enabled();
+    const loaded2 = hits('/pr-2');
+    assert.ok(loaded2 > before2);
+    await waitUntil(() => hits('/pr-2') > loaded2, 'Monit\'s own reload with the button shown');
+
+    // Pressed (a real click): Monit's reload is cancelled for at least four intervals; the text counts down; the tag is untouched.
+    await visitPause('/pr-2'); // (Not with a fragment: Chrome's refresh to a fragment address is a same-document navigation and never reloads.)
+    await enabled();
+    const tag = await metaHtml();
+    assert.match(tag, /content="2"/);
+    const length = await evaluate('history.length');
+    const n = hits('/pr-2');
+    await mark();
+    await click(pauseSel);
+    assert.deepEqual(await state(), { text: 'Resume', pressed: 'true', disabled: false, title: 'Reloads the page now and lets Monit\'s own refresh run again.' });
+    const first = noteSeconds(await noteText());
+    assert.ok(first >= 530 && first <= 540, 'the hold counts from the page load, about nine minutes at the start: ' + first);
+    assert.deepEqual(await counters(), [1, 0], 'one interval for the text, no timeout, while paused');
+    const noteMarks = await evaluate(`(() => { const e = document.querySelector('#monit-toolkit-pause-note');
+      return { ours: e.hasAttribute('data-monit-toolkit'), tag: e.tagName, live: e.hasAttribute('aria-live'), role: e.getAttribute('role'),
+        liveAbove: e.closest('[aria-live], [role=status], [role=alert], [role=log]') !== null, parent: e.parentElement.tagName }; })()`);
+    assert.deepEqual(noteMarks, { ours: true, tag: 'DIV', live: false, role: null, liveAbove: false, parent: 'BODY' });
+    await evaluate('window.clockSkew += 30000'); // The page's age moves on by 30 s; the text follows within a second.
+    await waitUntil(async () => noteSeconds(await noteText()) <= first - 29, 'the text to count down');
+    await delay(8500); // Four intervals of 2 s, and more.
+    assert.equal(hits('/pr-2'), n, 'no document request at all while paused');
+    assert.equal(await evaluate('window.oldPage === true'), true, 'the page was not reloaded');
+    assert.equal(await metaHtml(), tag, 'the refresh tag is as served');
+    assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, 'Monit\'s markup is as served');
+    assert.equal((await state()).text, 'Resume');
+    // Resume (a real click): exactly one GET of the same address with no fragment, the history as long as before, and not paused after.
+    await click(pauseSel);
+    await reloaded();
+    const afterResume = hits('/pr-2');
+    assert.equal(afterResume, n + 1, 'exactly one request for the resume');
+    assert.deepEqual({ method: pauseRequests.at(-1).method, url: pauseRequests.at(-1).url }, { method: 'GET', url: settingsOrigin + '/pr-2' }, 'a GET of the address without its fragment');
+    assert.equal(await evaluate('location.href'), settingsOrigin + '/pr-2');
+    assert.equal(await evaluate('history.length'), length, 'the reload replaced the history entry');
+    assert.deepEqual(await state(), { text: 'Pause', pressed: 'false', disabled: false, title: (await state()).title }, 'a reloaded page is not paused');
+    assert.equal(await noteText(), null);
+    assert.deepEqual(await counters(), [0, 1], 'the unpaused page has its one timeout');
+    await waitUntil(() => hits('/pr-2') > afterResume, 'the reloaded page reloads on schedule again');
+
+    // A fragment on the address is left out of the reload.
+    await visitPause('/pr-300#top');
+    await enabled();
+    const m6 = hits('/pr-300');
+    await mark();
+    await pressIt();
+    assert.equal((await state()).text, 'Resume');
+    await pressIt();
+    await reloaded();
+    assert.equal(hits('/pr-300'), m6 + 1, 'one GET');
+    assert.equal(await evaluate('location.href'), settingsOrigin + '/pr-300', 'the fragment is gone from the address');
+
+    // The hold ends by itself, measured from the page load and not from the press (test copy: six seconds). Pressed three seconds in, it has
+    // about three seconds left, not six.
+    await visitPause('/pt-300');
+    await enabled();
+    const dialogsBefore = dialogs.length;
+    const m0 = hits('/pt-300');
+    await delay(3200);
+    await pressIt();
+    assert.equal((await state()).text, 'Resume');
+    const left = noteSeconds(await noteText());
+    assert.ok(left >= 1 && left <= 3, 'about three seconds are left, as the hold is counted from the load: ' + left);
+    await mark();
+    await delay(900);
+    assert.equal(hits('/pt-300'), m0, 'held until the deadline');
+    await waitUntil(() => hits('/pt-300') > m0, 'the hold to end by itself', 5000);
+    await reloaded();
+    assert.equal(hits('/pt-300'), m0 + 1, 'one request');
+    assert.deepEqual({ method: pauseRequests.at(-1).method, url: pauseRequests.at(-1).url }, { method: 'GET', url: settingsOrigin + '/pt-300' });
+    assert.deepEqual({ ...await state(), title: 0 }, { text: 'Pause', pressed: 'false', disabled: false, title: 0 }, 'not paused after');
+    assert.equal(await noteText(), null);
+    assert.equal(dialogs.length, dialogsBefore, 'no dialog');
+
+    // A page left unpressed becomes too old to hold: the button disables itself at the deadline, with its reason, and does nothing.
+    await visitPause('/pt-300');
+    await enabled();
+    assert.deepEqual(await counters(), [0, 1], 'one timeout while it waits for the deadline');
+    const m1 = hits('/pt-300');
+    await waitUntil(async () => (await state()).disabled === true, 'the button to turn off at the deadline', 9000);
+    const old = await state();
+    assert.match(old.title, /too old/);
+    assert.match(old.title, /[Rr]eload the page first/);
+    assert.deepEqual({ ...old, title: 0 }, { text: 'Pause', pressed: 'false', disabled: true, title: 0 });
+    assert.deepEqual(await counters(), [0, 0], 'no timer left');
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    await click(pauseSel);
+    await delay(300);
+    assert.deepEqual(await state(), old, 'pressing does nothing');
+    assert.equal(await noteText(), null);
+    assert.equal(hits('/pt-300'), m1);
+    // The shipped limit is nine minutes: a page that is already 541 s old (the clock moved on) cannot be held; 536 s old, it can, for a few more seconds.
+    await seed([]);
+    await visitPause('/pr-300');
+    await evaluate('window.clockSkew += 541000');
+    await setFeature('pause-refresh', true);
+    assert.deepEqual(await state(), old, 'already too old when the feature starts');
+    await setFeature('pause-refresh', false);
+    await visitPause('/pr-300');
+    await evaluate('window.clockSkew += 536000');
+    await setFeature('pause-refresh', true);
+    assert.equal((await state()).disabled, false, 'not yet too old');
+    assert.deepEqual(await counters(), [0, 1]);
+    await waitUntil(async () => (await state()).disabled === true, 'the shipped deadline to pass', 6000);
+    assert.match((await state()).title, /too old/);
+    // Held, a page ends its hold at 540 s of age by the page's own clock: the skew takes it past the mark and the next tick reloads it.
+    await seed(['pause-refresh']);
+    await visitPause('/pr-300');
+    await enabled();
+    const m2 = hits('/pr-300');
+    await mark();
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    assert.equal((await state()).text, 'Resume');
+    await evaluate('window.clockSkew += 541000');
+    await reloaded();
+    assert.equal(hits('/pr-300'), m2 + 1, 'the hold ended by itself at the shipped deadline: one request');
+    assert.equal(pauseRequests.at(-1).method, 'GET');
+
+    // A page first reached by a form POST (as the log page is): pause and resume are a GET, never a re-submission, and no dialog opens.
+    await visitPause('/pr-form');
+    await enabled();
+    const postsBefore = hits('/pr-post', 'POST'), dialogsBefore2 = dialogs.length;
+    await evaluate('document.querySelector("#go").submit()');
+    await waitUntil(() => evaluate('location.pathname === "/pr-post" && document.readyState === "complete" && window.fixtureReady && document.querySelector("#monit-toolkit-pause")?.disabled === false'), 'the POST-reached page');
+    assert.equal(hits('/pr-post', 'POST'), postsBefore + 1);
+    assert.equal(hits('/pr-post', 'GET'), 0);
+    await evaluate('window.fixtureReady = false; window.oldPage = true');
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    assert.equal((await state()).text, 'Resume');
+    await delay(600);
+    assert.equal(hits('/pr-post', 'POST'), postsBefore + 1, 'pausing sends nothing');
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    await waitUntil(() => evaluate('window.oldPage === undefined && document.readyState === "complete" && window.fixtureReady'), 'the resume of the POST-reached page');
+    assert.equal(hits('/pr-post', 'POST'), postsBefore + 1, 'no second POST');
+    assert.equal(hits('/pr-post', 'GET'), 1, 'one GET');
+    assert.deepEqual({ method: pauseRequests.at(-1).method, body: pauseRequests.at(-1).body }, { method: 'GET', body: undefined });
+    assert.equal(dialogs.length, dialogsBefore2, 'no "resend this form?" prompt');
+    assert.equal((await state()).text, 'Pause');
+
+    // Switching it off while paused resumes at once, with one GET, and the timers are gone before the page goes; it stays off after.
+    await seed(['pause-refresh']);
+    await visitPause('/pr-300');
+    await enabled();
+    const [, onTimeouts] = await counters();
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    const m3 = hits('/pr-300');
+    await mark();
+    const gone = await evaluate(`(() => { document.querySelector('#monit-toolkit-panel input[data-setting="pause-refresh"]').click();
+      return [document.querySelector('#monit-toolkit-pause, #monit-toolkit-pause-note'), window.intervals.size, window.timeouts.size]; })()`);
+    assert.deepEqual(gone, [null, 0, onTimeouts - 1], 'no button, no text and no timer (the one timeout was already gone while paused)');
+    await reloaded();
+    assert.equal(hits('/pr-300'), m3 + 1, 'one GET at once');
+    assert.equal(pauseRequests.at(-1).method, 'GET');
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-pause, #monit-toolkit-pause-note")'), null, 'off after the reload');
+    assert.equal((await storedSettings())['pause-refresh'], false);
+    assert.equal((await earlyState()).tweaks.includes('pause-refresh'), false);
+    await delay(500);
+    assert.equal(hits('/pr-300'), m3 + 1, 'and no more');
+    // Reset to defaults while paused does the same.
+    await seed(['pause-refresh']);
+    await visitPause('/pr-300');
+    await enabled();
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    const m4 = hits('/pr-300');
+    await mark();
+    await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
+    await reloaded();
+    assert.equal(hits('/pr-300'), m4 + 1, 'Reset resumes with one GET');
+    assert.equal(await stored(settingsKey), null);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-pause, #monit-toolkit-pause-note")'), null);
+    await delay(500);
+    assert.equal(hits('/pr-300'), m4 + 1);
+
+    // Panel switch and persistence: off; on from the panel at once (the page has loaded); across a reload; off again and it stays off.
+    await visitPause('/pr-300');
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-pause")'), null);
+    await setFeature('pause-refresh', true);
+    assert.equal((await state()).text, 'Pause');
+    assert.equal((await state()).disabled, false, 'enabled at once on a page that has loaded');
+    assert.equal((await storedSettings())['pause-refresh'], true);
+    assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("pause-refresh")'), true);
+    await visitPause('/pr-300');
+    assert.equal((await earlyState()).tweaks.includes('pause-refresh'), true, 'in the early attribute');
+    assert.equal(await evaluate(box('pause-refresh') + '.checked'), true);
+    await enabled();
+    const [i0, t0] = await counters();
+    await setFeature('pause-refresh', false);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-pause, #monit-toolkit-pause-note")'), null);
+    assert.deepEqual(await counters(), [0, t0 - 1], 'the one timeout is gone');
+    assert.equal(i0, 0);
+    await setFeature('pause-refresh', true);
+    await setFeature('pause-refresh', false);
+    await setFeature('pause-refresh', true);
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-pause").length'), 1, 'switching on twice leaves one button');
+    assert.deepEqual(await counters(), [0, t0], 'and one timer');
+    await setFeature('pause-refresh', false);
+    await visitPause('/pr-300');
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-pause")'), null, 'stays off after a reload');
+    assert.equal((await earlyState()).tweaks.includes('pause-refresh'), false);
+
+    // With Refresh countdown on: while paused its label reads "... · paused", otherwise its own text; nothing overlaps in either theme.
+    await seed(['pause-refresh', 'refresh-countdown']);
+    await visitPause('/pr-300');
+    await enabled();
+    await waitUntil(async () => (await labelText()) !== null, 'the label');
+    assert.match(await labelText(), /^Updated 14:03:\d\d · next in \d+ s$/);
+    const stamp = (await labelText()).slice(8, 16);
+    // Unpaused geometry: button, label and gear in one row; the button first.
+    const rows = async () => {
+      const [button, label, gear, note] = [await boxOf(pauseSel), await boxOf(labelSel), await boxOf(gearSel), await boxOf(noteSel)];
+      const [vw, vh] = await evaluate('[innerWidth, innerHeight]');
+      const items = { button, label, gear, ...(note ? { note } : {}) };
+      for (const [a, boxA] of Object.entries(items)) {
+        assert.ok(boxA.left >= 0 && boxA.top >= 0 && boxA.right <= vw && boxA.bottom <= vh, a + ' inside the window: ' + JSON.stringify(boxA));
+        for (const [b, boxB] of Object.entries(items)) if (a < b) assert.equal(overlap(boxA, boxB), 0, a + ' and ' + b + ' do not overlap at ' + vw + ': ' + JSON.stringify([boxA, boxB]));
+      }
+      assert.ok(label.left >= button.right + 4, 'the label is right of the button');
+      assert.ok(label.right <= gear.left - 4, 'a gap before the gear');
+      assert.ok(Math.abs(button.bottom - gear.bottom) <= 1 && button.left >= 8 && button.left <= 16, 'bottom-left, level with the gear');
+      assert.ok(Math.abs(label.bottom - gear.bottom) <= 1, 'label level with the gear');
+      return items;
+    };
+    for (const dark of [true, false]) {
+      if ((await evaluate(box('theme') + '.checked')) !== dark) await evaluate(box('theme') + '.click()');
+      for (const [width, height] of [[375, 800], [780, 380], [1400, 900]]) {
+        if (width === 780) await normalView(); else await setView(width, height);
+        await rows();
+      }
+    }
+    await normalView();
+    // Pressed: the label no longer counts down; the paused text sits above the row, clear of the label, button and gear.
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    assert.equal(await labelText(), 'Updated ' + stamp + ' · paused');
+    await delay(2300); // Two more ticks of the label's own timer.
+    assert.equal(await labelText(), 'Updated ' + stamp + ' · paused', 'the label does not count down while paused');
+    for (const dark of [true, false]) {
+      if ((await evaluate(box('theme') + '.checked')) !== dark) await evaluate(box('theme') + '.click()');
+      for (const [width, height] of [[375, 800], [780, 380], [1400, 900]]) {
+        if (width === 780) await normalView(); else await setView(width, height);
+        const items = await rows();
+        assert.ok(items.note, 'the paused text is shown');
+        assert.ok(items.note.bottom <= items.label.top + 1 || items.note.left >= items.label.right, 'the text is above or beside the label');
+      }
+    }
+    await normalView();
+    for (const dark of [true, false]) { // Readable: the dimmed text against its own background, over the page.
+      if ((await evaluate(box('theme') + '.checked')) !== dark) await evaluate(box('theme') + '.click()');
+      for (const selector of [pauseSel, noteSel]) {
+        const look = await evaluate('(() => { const s = getComputedStyle(document.querySelector(' + JSON.stringify(selector) + ')); return { color: s.color, bg: s.backgroundColor, opacity: Number(s.opacity), page: getComputedStyle(document.body).backgroundColor, size: parseFloat(s.fontSize), position: s.position }; })()');
+        const name = (dark ? 'dark ' : 'light ') + selector;
+        assert.equal(look.position, 'fixed', name);
+        assert.ok(look.opacity >= .7 && look.size <= 13, name + ' ' + JSON.stringify(look));
+        const page = channels(look.page), mix = rgb => rgb.map((v, i) => look.opacity * v + (1 - look.opacity) * page[i]);
+        assert.ok(contrastOf(mix(channels(look.color)), mix(channels(look.bg))) >= 4.5, name + ' is readable');
+      }
+    }
+    await command('Emulation.setEmulatedMedia', { media: 'print' });
+    assert.equal(await style(pauseSel, 'display'), 'none', 'button hidden in print');
+    assert.equal(await style(noteSel, 'display'), 'none', 'text hidden in print');
+    await command('Emulation.setEmulatedMedia', { media: '' });
+    // Beside the button (no countdown label), the text sits in the row; the three do not overlap either.
+    await setFeature('refresh-countdown', false);
+    for (const [width, height] of [[375, 800], [780, 380]]) {
+      if (width === 780) await normalView(); else await setView(width, height);
+      const [button, note, gear] = [await boxOf(pauseSel), await boxOf(noteSel), await boxOf(gearSel)];
+      assert.equal(overlap(button, note) + overlap(note, gear) + overlap(button, gear), 0, width + ': button, text and gear do not overlap');
+      assert.ok(note.left >= button.right + 4 && note.right <= gear.left - 4 && Math.abs(note.bottom - button.bottom) <= 1, width + ': the text is beside the button');
+    }
+    await normalView();
+    await setFeature('refresh-countdown', true);
+    await waitUntil(async () => (await labelText()) !== null, 'the label');
+    assert.equal(await evaluate('/paused$/.test(document.querySelector("#monit-toolkit-refresh").textContent)'), true, 'a label switched on during a hold says paused');
+    // Resume brings the counting back (a reloaded page, so the full interval).
+    await mark();
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    await reloaded();
+    await waitUntil(async () => /next in \d+ s$/.test(await labelText() ?? ''), 'the label to count again');
+
+    // confirm-actions still asks while paused, and a confirmed action submits Monit's own form unchanged.
+    await seed(['pause-refresh']);
+    await visitPause('/pr-svc');
+    await enabled();
+    assert.equal(await buttonForms('/pr-svc'), true);
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    assert.equal((await state()).text, 'Resume');
+    const m5 = hits('/pr-svc');
+    await pressSubmit('paused, declined', goes('stop'), { ask: 'Stop sample-worker?', answer: false, sent: null });
+    assert.equal((await state()).text, 'Resume', 'still paused after a declined question');
+    assert.equal(await buttonForms('/pr-svc'), true);
+    await pressSubmit('paused, accepted', goes('stop'), { ask: 'Stop sample-worker?', answer: true, sent: bodyFor('stop'), to: '/sample-worker' });
+    assert.equal(hits('/pr-svc'), m5, 'the page was not reloaded by any of this');
+
+    // The service filter's text survives a pause and resume as it does Monit's own reload.
+    await seed(['pause-refresh', 'service-filter']);
+    await visitPause('/pr-filter');
+    await enabled();
+    await evaluate('document.querySelector("#monit-toolkit-filter input").focus()');
+    await command('Input.insertText', { text: 'nginx' });
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter input").value'), 'nginx');
+    assert.equal(await evaluate('document.querySelectorAll("[data-monit-toolkit-filtered]").length > 0'), true, 'the filter hides rows');
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    await delay(300);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter input").value'), 'nginx', 'unchanged while paused');
+    await mark();
+    await evaluate('document.querySelector("#monit-toolkit-pause").click()');
+    await reloaded();
+    await waitUntil(() => evaluate('document.querySelector("#monit-toolkit-filter input")?.value === "nginx"'), 'the filter text to come back');
+    assert.equal(await evaluate('document.querySelectorAll("[data-monit-toolkit-filtered]").length > 0'), true, 'and filter again');
+    await evaluate('sessionStorage.clear()');
+
+    // The recognised pages that carry a refresh tag get the button; the pages without one, malformed tags and lookalikes get none.
+    await seed(['pause-refresh']);
+    for (const path of ['/sample-worker', '/_runtime', '/_viewlog']) {
+      await visit(path, settingsOrigin);
+      await enabled();
+      assert.equal((await state()).text, 'Pause', path);
+      assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-pause").length'), 1, path);
+    }
+    for (const [path, what] of [['/_about', 'About'], ['/missing', 'an error page'], ['/bad', 'the other error page'], ['/lookalike-refresh', 'a page that is not Monit'],
+      ['/rc-abc', '"abc"'], ['/rc-neg', '"-5"'], ['/rc-zero', '"0"'], ['/rc-empty', 'an empty value'], ['/rc-none', 'no content'], ['/rc-float', '"1.5"'],
+      ['/rc-junk', '"60abc"'], ['/rc-url', '"url=/"'], ['/rc-huge', 'a huge number']]) {
+      await seed(['pause-refresh']);
+      const errors = failures.length;
+      await visit(path, settingsOrigin);
+      await until('document.readyState === "complete"');
+      await delay(200);
+      assert.equal(await evaluate('document.querySelector("#monit-toolkit-pause, #monit-toolkit-pause-note")'), null, what + ': no button');
+      assert.equal((await counters())[0], 0, what + ': no interval');
+      assert.deepEqual(failures.slice(errors), [], what + ': nothing thrown');
+      if (path === '/lookalike-refresh') assert.equal(await bare(), true, what + ': nothing of ours');
+    }
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+    await command('Emulation.clearDeviceMetricsOverride');
+    posts.length = 0; // The confirmed Stop above left its POST here; later blocks start from none.
+    dialogs.length = 0;
+  }
   // relative-times: "3 min ago" after a date that is the whole text of a table cell. The pages' clock and zone are the test's
   // (clockBase, Europe/Berlin), and every date below is written from them, so the wording is the same on any machine on any day.
   {
@@ -3225,7 +3695,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed keyboard shortcuts (off by default; h follows Monit\'s Home link from the service, Runtime and log pages and does nothing on the overview, also in wall mode; r follows the banner\'s Runtime link on the overview and does nothing elsewhere; s opens and closes the settings panel with the gear\'s focus handling; / focuses and selects the service filter box without letting the browser\'s own find open, and does nothing, leaving the default alone, when there is no box; ignored with Ctrl, Alt or Meta, on repeats, with Shift, while composing, when another handler used the key, and in a text area, filter box, panel checkbox, input, select or editable element; one listener, removed by switching off and by Reset, none after a reload with it off, none on About, error or lookalike pages, one toggle after a second injection), plus service filter (off by default; on the overview only, one labelled search box after the problems bar, else the summary, else the banner, in whichever order the features are switched on; typing hides the rows whose names do not contain the text, ignoring case and surrounding spaces, with emptied tables and their headers, and shows the count; clearing restores everything; composes with problems only both ways and in both switch-off orders, a row problems only hides stays hidden; tab title, summary and problems bar unchanged; text, filtering, focus and caret come back after a reload and focus is not taken when the box had none; blocked session storage does not throw; Escape clears then leaves the box without closing the settings panel or leaving wall mode; Enter sends nothing; no box on other pages; off, Reset and a second injection; Monit\'s markup as served; quiet in both themes, at 375px and in wall mode), plus seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset), plus relative times (on by default; on the controlled clock and zone: both date forms at 30 s, 3 min, 59 min, 2 h, 47 h, 48 h and 3 days read just now, N min ago, N h ago and N days ago; 60 s ahead reads just now, 100 s and 5 min ahead get nothing; an impossible date, a wrong weekday, a wrong month name, an uptime, a date with other text, a link or a second line, hour 24, second 60, a one-digit hour and a year out of range get nothing; every date cell keeps Monit\'s own text node, its markup and its text, with one span of ours added after it carrying the original text as its title; none in other tables, About, error or lookalike pages; muted, regular weight, one line, readable in dark and light, scaled in wall mode; tab title, summary and problems bar unaffected; off at once, after a reload, back on, Reset, a second injection; a New York clock reads the same text as local time and agrees with Berlin when the clock is moved on by six hours; ages are not updated by a timer).');
+  console.log('Passed pause button (off by default, nothing stopped and the 2-second page reloading; on, disabled until the load event and enabled after, one button, ours, not a live region, Monit still reloading; pressed, no document request for more than four intervals, Resume with aria-pressed, the paused text counting down, the refresh tag and all native markup as served; Resume sends exactly one GET of the address without its fragment, keeps the history length, and the page is not paused and reloads on schedule again; the hold ends by itself at the limit, counted from the page load and not the press (a test copy with the one constant changed, and the shipped 540 s through the clock skew); a page too old is disabled with its reason, at the start and at the mark, and pressing does nothing; a page first reached by a form POST resumes with a GET and no dialog; off or Reset while paused resume at once with one GET and leave no button, text or timer; the countdown label reads paused and does not count down while held; button, text, label and gear never overlap at 375, 780 and 1400 px in both themes; readable and hidden in print; none on About, error, lookalike and malformed pages; confirm-actions still asks while paused; service filter text comes back after a resume; panel switch, persistence, second injection), plus keyboard shortcuts (off by default; h follows Monit\'s Home link from the service, Runtime and log pages and does nothing on the overview, also in wall mode; r follows the banner\'s Runtime link on the overview and does nothing elsewhere; s opens and closes the settings panel with the gear\'s focus handling; / focuses and selects the service filter box without letting the browser\'s own find open, and does nothing, leaving the default alone, when there is no box; ignored with Ctrl, Alt or Meta, on repeats, with Shift, while composing, when another handler used the key, and in a text area, filter box, panel checkbox, input, select or editable element; one listener, removed by switching off and by Reset, none after a reload with it off, none on About, error or lookalike pages, one toggle after a second injection), plus service filter (off by default; on the overview only, one labelled search box after the problems bar, else the summary, else the banner, in whichever order the features are switched on; typing hides the rows whose names do not contain the text, ignoring case and surrounding spaces, with emptied tables and their headers, and shows the count; clearing restores everything; composes with problems only both ways and in both switch-off orders, a row problems only hides stays hidden; tab title, summary and problems bar unchanged; text, filtering, focus and caret come back after a reload and focus is not taken when the box had none; blocked session storage does not throw; Escape clears then leaves the box without closing the settings panel or leaving wall mode; Enter sends nothing; no box on other pages; off, Reset and a second injection; Monit\'s markup as served; quiet in both themes, at 375px and in wall mode), plus seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset), plus relative times (on by default; on the controlled clock and zone: both date forms at 30 s, 3 min, 59 min, 2 h, 47 h, 48 h and 3 days read just now, N min ago, N h ago and N days ago; 60 s ahead reads just now, 100 s and 5 min ahead get nothing; an impossible date, a wrong weekday, a wrong month name, an uptime, a date with other text, a link or a second line, hour 24, second 60, a one-digit hour and a year out of range get nothing; every date cell keeps Monit\'s own text node, its markup and its text, with one span of ours added after it carrying the original text as its title; none in other tables, About, error or lookalike pages; muted, regular weight, one line, readable in dark and light, scaled in wall mode; tab title, summary and problems bar unaffected; off at once, after a reload, back on, Reset, a second injection; a New York clock reads the same text as local time and agrees with Berlin when the clock is moved on by six hours; ages are not updated by a timer).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

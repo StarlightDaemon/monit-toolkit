@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.23
+// @version      0.3.24
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.23';
+  const VERSION = '0.3.24';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -29,6 +29,12 @@
   const WALL_NOTE_ID = 'monit-toolkit-wall-note';
   const WALL_NOTE_MS = 4000;
   const REFRESH_ID = 'monit-toolkit-refresh';
+  const PAUSE_ID = 'monit-toolkit-pause';
+  const PAUSE_NOTE_ID = 'monit-toolkit-pause-note';
+  // pause-refresh holds Monit's reload only while the page is younger than this. Monit's action forms carry a security token checked
+  // against a cookie that every response renews and that lives 600 seconds; 540 leaves a minute for the reload to complete before
+  // the token of the page just held would have been refused.
+  const HOLD_MAX_MS = 540000;
   const COUNTDOWN_MIN = 10; // Below this interval a once-a-second countdown would only flicker.
   const PROBLEMS_ID = 'monit-toolkit-problems';
   const SHOW_ATTR = 'data-monit-toolkit-show'; // problems-only: marks a pending row or a table that must stay visible.
@@ -57,6 +63,7 @@
     { id: 'sticky-bar', label: 'Sticky top bar', hint: 'Keeps the top bar in view while scrolling.', on: false },
     { id: 'wall-mode', label: 'Wall display mode', hint: 'On the overview, hides the bars and enlarges the text. Escape leaves it.', on: false, run: ctx => wallMode(ctx) },
     { id: 'refresh-countdown', label: 'Refresh countdown', hint: 'Shows when the page was loaded and when it will next reload.', on: false, run: () => refreshCountdown() },
+    { id: 'pause-refresh', label: 'Pause button', hint: 'Adds a button that holds Monit\'s automatic reload for up to 9 minutes.', on: false, run: () => pauseRefresh() },
     { id: 'relative-times', label: 'Relative times', hint: 'Adds "3 min ago" after dates. Assumes this browser and the Monit host share a time zone.', on: true, run: () => relativeTimes() },
     { id: 'service-filter', label: 'Service filter', hint: 'A box on the overview that hides services whose names do not match.', on: false, run: ctx => serviceFilter(ctx) },
     { id: 'keyboard-shortcuts', label: 'Keyboard shortcuts', hint: 'h Home, r Runtime, s settings, / filter.', on: false, run: ctx => keyboardShortcuts(ctx) },
@@ -556,6 +563,58 @@
       opacity: .75;
     }
     #${REFRESH_ID}:hover { opacity: 1; }
+    /* pause-refresh: its button takes the corner (72px wide, whatever it reads), so the label moves right of it and gets that much less room.
+       Its "Paused" text sits beside the button, or above the row when the countdown label already sits there. Scoped by the switches. */
+    html[${TWEAK_ATTR}~="pause-refresh"] #${REFRESH_ID} { left: 92px; max-width: calc(100vw - 152px); }
+    #${PAUSE_ID} {
+      appearance: none;
+      position: fixed;
+      left: 12px;
+      bottom: 12px;
+      z-index: 2147483000;
+      box-sizing: border-box;
+      width: 72px;
+      margin: 0;
+      padding: 3px 9px;
+      border: 1px solid #68788a;
+      border-radius: 5px;
+      background: #f2f5f8;
+      color: #243142;
+      font: 600 12px/1.5 system-ui, sans-serif;
+      text-align: center;
+      white-space: nowrap;
+      cursor: pointer;
+      opacity: .75;
+    }
+    #${PAUSE_ID}:is(:hover, :focus-visible) { opacity: 1; }
+    #${PAUSE_ID}:disabled { opacity: .6; cursor: default; }
+    #${PAUSE_ID}:focus-visible { outline: 2px solid var(--md-focus, #356eb1); outline-offset: 2px; }
+    #${PAUSE_NOTE_ID} {
+      position: fixed;
+      left: 92px;
+      bottom: 12px;
+      z-index: 2147482999;
+      box-sizing: border-box;
+      max-width: calc(100vw - 152px);
+      padding: 3px 9px;
+      overflow: hidden;
+      border: 1px solid #68788a;
+      border-radius: 5px;
+      background: #f2f5f8;
+      color: #243142;
+      font: 12px/1.5 system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      opacity: .75;
+    }
+    html[${TWEAK_ATTR}~="refresh-countdown"] #${PAUSE_NOTE_ID} { left: 12px; bottom: 42px; max-width: calc(100vw - 72px); }
+    html[${ATTR}="dark"] :is(#${PAUSE_ID}, #${PAUSE_NOTE_ID}) {
+      background: var(--md-raised);
+      color: var(--md-text);
+      border-color: var(--md-border);
+      font-family: var(--md-font);
+    }
     html[${ATTR}="dark"] #${REFRESH_ID} {
       background: var(--md-raised);
       color: var(--md-text);
@@ -566,7 +625,7 @@
        the cell's size, so it scales with the table (wall mode). */
     .mt-ago { color: #4b5867; font-weight: 400; white-space: nowrap; }
     html[${ATTR}="dark"] .mt-ago { color: var(--md-muted); }
-    @media print { #${SETTINGS_ID}, #${PANEL_ID}, #${JUMP_ID}, #${WALL_NOTE_ID}, #${REFRESH_ID} { display: none !important; } }
+    @media print { #${SETTINGS_ID}, #${PANEL_ID}, #${JUMP_ID}, #${WALL_NOTE_ID}, #${REFRESH_ID}, #${PAUSE_ID}, #${PAUSE_NOTE_ID} { display: none !important; } }
   `;
 
   const valid = value => value === 'light' || value === 'dark';
@@ -936,6 +995,28 @@
     }
     return 0;
   };
+  // When the page finished loading, on performance.now's scale: calls back with it once, from the load event, or at once (from the
+  // navigation's recorded load time) when the page has already loaded. Returns the function that cancels a callback still waiting.
+  const whenLoaded = callback => {
+    if (document.readyState !== 'complete') {
+      const onLoad = () => callback(performance.now());
+      window.addEventListener('load', onLoad, { once: true });
+      return () => window.removeEventListener('load', onLoad);
+    }
+    const entry = performance.getEntriesByType('navigation')[0];
+    const t = performance.timing;
+    let at = entry ? entry.loadEventStart : t.loadEventStart > 0 ? t.loadEventStart - t.navigationStart : 0;
+    if (!(at > 0 && at <= performance.now())) at = performance.now(); // Load event not recorded yet: it is about now.
+    callback(at);
+    return () => {};
+  };
+  // pause-refresh and refresh-countdown share one fact: the reload is being held. held is read by both; setHeld tells the watchers.
+  let held = false;
+  const heldWatchers = new Set();
+  const setHeld = value => {
+    held = value;
+    for (const watcher of heldWatchers) watcher();
+  };
   const refreshCountdown = () => {
     const seconds = refreshSeconds();
     if (!seconds) return () => {};
@@ -946,7 +1027,7 @@
     let timer = 0;
     const show = () => {
       const left = Math.max(0, seconds - Math.floor((performance.now() - loadAt) / 1000));
-      const text = 'Updated ' + stamp + (seconds < COUNTDOWN_MIN ? '' : ' \u00b7 ' + (left ? 'next in ' + left + ' s' : 'next: now'));
+      const text = 'Updated ' + stamp + (held ? ' \u00b7 paused' : seconds < COUNTDOWN_MIN ? '' : ' \u00b7 ' + (left ? 'next in ' + left + ' s' : 'next: now'));
       if (label.textContent !== text) label.textContent = text;
     };
     const start = () => {
@@ -955,23 +1036,80 @@
       label = own('div', { id: REFRESH_ID, title: 'Monit reloads this page every ' + seconds + (seconds === 1 ? ' second' : ' seconds') });
       show();
       document.body.append(label);
+      heldWatchers.add(show);
       if (seconds >= COUNTDOWN_MIN) timer = setInterval(show, 1000);
     };
-    const onLoad = () => {
-      loadAt = performance.now();
+    const cancel = whenLoaded(at => {
+      loadAt = at;
       start();
-    };
-    if (document.readyState === 'complete') {
-      const entry = performance.getEntriesByType('navigation')[0];
-      const t = performance.timing;
-      loadAt = entry ? entry.loadEventStart : t.loadEventStart > 0 ? t.loadEventStart - t.navigationStart : 0;
-      if (!(loadAt > 0 && loadAt <= performance.now())) loadAt = performance.now(); // Load event not recorded yet: it is about now.
-      start();
-    } else window.addEventListener('load', onLoad, { once: true });
+    });
     return () => {
-      window.removeEventListener('load', onLoad);
+      cancel();
+      heldWatchers.delete(show);
       clearInterval(timer);
       label?.remove();
+    };
+  };
+
+  // pause-refresh: a button that holds Monit's automatic reload. Pressing it calls window.stop(), which cancels the pending reload
+  // (the refresh tag is never touched); the page then reloads itself, with a fresh GET of its own address that replaces the history
+  // entry (as Monit's refresh does, and never as a form re-submission), when Resume is pressed, when the page is HOLD_MAX_MS old, or when
+  // the feature is switched off. Not stored: a pause covers one page view. Needs the page loaded, since stop() would cut its loading short.
+  const pauseRefresh = () => {
+    if (!refreshSeconds()) return () => {};
+    const age = () => performance.now() - loadAt;
+    const tooOld = 'This page is too old to hold: Monit\'s action buttons stop working on a page older than ten minutes. Reload the page first.';
+    const idle = 'Holds Monit\'s automatic reload for up to 9 minutes, then reloads the page. Press again to reload at once.';
+    const button = own('button', { type: 'button', id: PAUSE_ID, textContent: 'Pause', disabled: true, title: idle });
+    button.setAttribute('aria-pressed', 'false');
+    let loadAt = 0; // performance.now() value at which the page finished loading.
+    let note = null;
+    let expire = 0; // Unpaused: the one timer that disables the button when the page turns too old.
+    let tick = 0; // Paused: updates the text once a second and ends the hold at the deadline.
+    const resume = () => {
+      clearInterval(tick);
+      button.disabled = true; // A second press must not queue a second reload.
+      setHeld(false);
+      location.replace(location.href.split('#')[0]);
+    };
+    const show = () => {
+      const left = Math.ceil((HOLD_MAX_MS - age()) / 1000);
+      if (left <= 0) return resume();
+      const text = 'Paused \u00b7 reloads in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      if (note.textContent !== text) note.textContent = text;
+    };
+    const pause = () => {
+      clearTimeout(expire);
+      window.stop();
+      button.textContent = 'Resume';
+      button.title = 'Reloads the page now and lets Monit\'s own refresh run again.';
+      button.setAttribute('aria-pressed', 'true');
+      note = own('div', { id: PAUSE_NOTE_ID });
+      document.body.append(note);
+      setHeld(true);
+      show();
+      tick = setInterval(show, 1000);
+    };
+    const old = () => {
+      button.disabled = true;
+      button.title = tooOld;
+    };
+    button.addEventListener('click', () => (held ? resume() : pause()));
+    document.body.append(button);
+    const cancel = whenLoaded(at => {
+      loadAt = at;
+      const left = HOLD_MAX_MS - age();
+      if (left <= 0) return old();
+      button.disabled = false;
+      expire = setTimeout(old, left);
+    });
+    return () => {
+      cancel();
+      clearTimeout(expire);
+      clearInterval(tick);
+      button.remove();
+      note?.remove();
+      if (held) resume();
     };
   };
 
