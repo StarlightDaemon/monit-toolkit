@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.15
+// @version      0.3.16
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,12 +19,13 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.15';
+  const VERSION = '0.3.16';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
   const SUMMARY_ID = 'monit-toolkit-summary';
   const LOG_NOTICE_ID = 'monit-toolkit-log-notice';
+  const JUMP_ID = 'monit-toolkit-jump';
   const PROBLEMS_ID = 'monit-toolkit-problems';
   const SHOW_ATTR = 'data-monit-toolkit-show'; // problems-only: marks a pending row or a table that must stay visible.
   const LOG_NOTICE_BYTES = 1040000; // Monit puts only the first 1,048,576 bytes of the log file on the page.
@@ -44,6 +45,7 @@
     { id: 'problems-only', label: 'Problems only', hint: 'Hides services that are OK.', on: false, run: ctx => problemsOnly(ctx) },
     { id: 'row-highlight', label: 'Row highlight', hint: 'Tints the overview row under the pointer or keyboard focus.', on: true },
     { id: 'pills-light', label: 'Readable pills in light mode', hint: 'Darker status colours for pills on the light page.', on: true },
+    { id: 'jump-to-actions', label: 'Jump to actions', hint: 'On long pages, a link at the top that scrolls to the action buttons.', on: true, run: () => jumpToActions() },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -413,7 +415,18 @@
       text-align: center;
     }
     html[${ATTR}="dark"] #${LOG_NOTICE_ID} { color: var(--md-text); font-family: var(--md-font); }
-    @media print { #${SETTINGS_ID}, #${PANEL_ID} { display: none !important; } }
+    /* jump-to-actions: one small centred line of ours above the status table; the link colour is explicit in light mode
+       (dark mode already colours every link). */
+    #${JUMP_ID} {
+      box-sizing: border-box;
+      margin: 6px auto;
+      padding: 0 12px;
+      font: 13px/1.5 system-ui, sans-serif;
+      text-align: center;
+    }
+    #${JUMP_ID} a { color: #0b4a99; }
+    html[${ATTR}="dark"] #${JUMP_ID} { font-family: var(--md-font); }
+    @media print { #${SETTINGS_ID}, #${PANEL_ID}, #${JUMP_ID} { display: none !important; } }
   `;
 
   const valid = value => value === 'light' || value === 'dark';
@@ -594,6 +607,32 @@
     };
     document.addEventListener('submit', onSubmit, true);
     return () => document.removeEventListener('submit', onSubmit, true);
+  };
+
+  // jump-to-actions: Monit puts its action buttons after the whole status table. When the table is below the bottom of the
+  // window as the feature starts, one line of ours goes directly before the first status table (or, with none, before the
+  // content block holding the buttons) with a link that scrolls the buttons into view. The link's address is "#buttons", but a
+  // click is cancelled: the address must stay as Monit's reload would see it. Nothing of Monit's is touched; focus is not moved.
+  const jumpToActions = () => {
+    const main = document.querySelector('#main');
+    const buttons = main?.querySelector('table#buttons');
+    if (!buttons || !buttons.querySelector('form') || buttons.getBoundingClientRect().top <= window.innerHeight) return () => {};
+    let container = main.querySelector(':scope > center');
+    if (!container?.contains(buttons)) container = main;
+    let anchor = main.querySelector('#status-table');
+    if (!anchor) {
+      anchor = buttons;
+      while (anchor.parentElement !== container) anchor = anchor.parentElement;
+    }
+    const link = own('a', { href: '#buttons', textContent: 'Actions \u2193' });
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      buttons.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    });
+    const line = own('p', { id: JUMP_ID }, link);
+    anchor.before(line);
+    return () => line.remove();
   };
 
   // Idempotent. Appends to <html>: <head> may not exist yet.

@@ -28,6 +28,15 @@ pages.set('/plain', pages.get('/'));
 pages.set('/xml', '<sample/>');
 pages.set('/frame', '<iframe src="/sample-worker"></iframe>');
 pages.set('/storage', pages.get('/'));
+// Tall action pages: many status rows push Monit's #buttons table below the bottom of the window.
+const tallRows = Array.from({ length: 60 }, (v, i) => '<tr><td>Row ' + (i + 1) + '</td><td>value ' + (i + 1) + '</td></tr>').join('');
+const growStatus = html => html.replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head + tallRows + end);
+pages.set('/svc-tall', growStatus(pages.get('/sample-worker')));
+pages.set('/runtime-tall', growStatus(pages.get('/_runtime')));
+pages.set('/svc-tall-readonly', pages.get('/svc-tall').replace(/<table id="buttons">[\s\S]*?<\/table>/, ''));
+pages.set('/svc-tall-noform', pages.get('/svc-tall').replace(/<table id="buttons">[\s\S]*?<\/table>/, '<table id="buttons"><tr><td>No actions are available.</td></tr></table>'));
+pages.set('/svc-tall-nostatus', pages.get('/svc-tall').replace(/<table id="status-table">[\s\S]*?<\/table>/, '<div style="height:2000px">spacer</div>'));
+pages.set('/svc-tall-nested', pages.get('/svc-tall-nostatus').replace('<table id="buttons">', '<div id="buttons-wrap"><table id="buttons">').replace('</tr></table>\n  </center>', '</tr></table></div>\n  </center>'));
 // Pill pages carrying all six colour classes in a plain row and a striped row (the stock fixtures lack some classes).
 const sixSpans = ['green', 'red', 'yellow', 'orange', 'blue', 'gray'].map(n => '<span class="' + n + '-text">' + n + '</span>').join(' ');
 pages.set('/pills-all', pages.get('/').replace(/(<table id="header-row">[\s\S]*?)(<\/table>)/, (all, head, end) => head +
@@ -208,7 +217,7 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions'];
 const offByDefault = ['compact-rows', 'problems-only'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
@@ -499,6 +508,9 @@ async function hover(selector) {
   await command('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
 }
 const unhover = () => command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+// True when the page's #buttons forms are byte-for-byte what the fixture served.
+const buttonForms = fixture => evaluate('Array.from(document.querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n") === Array.from(new DOMParser().parseFromString(' +
+  JSON.stringify(pages.get(fixture)) + ', "text/html").querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n")');
 const timer = setTimeout(() => chrome.kill(), 120000);
 try {
   const { targetInfos } = await command('Target.getTargets');
@@ -686,7 +698,7 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -757,8 +769,9 @@ try {
   await evaluate(box('confirm-actions') + '.click()');
   await evaluate(box('row-highlight') + '.click()');
   await evaluate(box('pills-light') + '.click()');
+  await evaluate(box('jump-to-actions') + '.click()');
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
-  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false, 'confirm-actions': false, 'row-highlight': false, 'pills-light': false }));
+  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false, 'confirm-actions': false, 'row-highlight': false, 'pills-light': false, 'jump-to-actions': false }));
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: null, style: true });
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
@@ -792,9 +805,9 @@ try {
   await evaluate(opener + '.click()');
   await evaluate(box('compact-rows') + '.click()'); // Switched on (the defaults are still off here), so Reset has something to turn off.
   await evaluate(box('problems-only') + '.click()');
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows problems-only'); // Row highlight and Readable pills are still off from the step above.
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows problems-only'); // Row highlight, Readable pills and Jump to actions are still off from the step above.
   await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
-  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked && ' + box('confirm-actions') + '.checked && ' + box('row-highlight') + '.checked && ' + box('pills-light') + '.checked'), true);
+  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked && ' + box('confirm-actions') + '.checked && ' + box('row-highlight') + '.checked && ' + box('pills-light') + '.checked && ' + box('jump-to-actions') + '.checked'), true);
   assert.equal(await evaluate(box('compact-rows') + '.checked'), false); // Reset turns the off-by-default features back off.
   assert.equal(await evaluate(box('problems-only') + '.checked'), false);
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null);
@@ -1029,6 +1042,114 @@ try {
   await evaluate(box('theme') + '.click()');
   await pillReport('light after reset', readableLight);
   await evaluate(box('theme') + '.click()');
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  // Jump to actions (same origin, empty settings): a long action page gets one link of ours that scrolls the buttons into view.
+  const jumpCount = () => evaluate('document.querySelectorAll("#monit-toolkit-jump").length');
+  const buttonsSeen = 'document.querySelector("#buttons").getBoundingClientRect().top >= 0 && document.querySelector("#buttons").getBoundingClientRect().bottom <= innerHeight';
+  const toTop = async () => {
+    await evaluate('window.scrollTo({ top: 0, behavior: "instant" })');
+    await until('scrollY === 0 && document.querySelector("#buttons").getBoundingClientRect().top > innerHeight');
+  };
+  // After a jump: the buttons are in view, the address is exactly as it was, no hashchange, no entry in the history, focus is not in the buttons.
+  const jumpedClean = async label => {
+    await until(buttonsSeen);
+    for (let last = -1, y = await evaluate('scrollY'); y !== last; y = await evaluate('scrollY')) { // A smooth scroll may still be running.
+      last = y;
+      await delay(120);
+    }
+    assert.deepEqual(await evaluate('({ href: location.href, hash: location.hash, hashes: window.hashes, history: history.length })'),
+      { href: await evaluate('window.hrefBefore'), hash: '', hashes: 0, history: await evaluate('window.historyBefore') }, label + ' address untouched');
+    assert.equal(await evaluate('document.querySelector("#buttons").contains(document.activeElement)'), false, label + ' focus is not in the buttons');
+    assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, label + ' native markup');
+  };
+  await visit('/svc-tall', settingsOrigin);
+  assert.equal(await evaluate(box('jump-to-actions') + '.checked'), true, 'on by default');
+  assert.equal(await jumpCount(), 1);
+  assert.equal(await evaluate('document.querySelector("#buttons").getBoundingClientRect().top > innerHeight'), true, 'the buttons start below the window');
+  assert.deepEqual(await evaluate(`(() => { const p = document.querySelector('#monit-toolkit-jump'), a = p.querySelector('a');
+    return { tag: p.tagName, next: p.nextElementSibling.id, marked: [p, a].every(e => e.hasAttribute('data-monit-toolkit')), links: p.querySelectorAll('a').length,
+      href: a.getAttribute('href'), text: a.textContent, kids: p.children.length, inMain: !!p.closest('#main') }; })()`),
+    { tag: 'P', next: 'status-table', marked: true, links: 1, href: '#buttons', text: 'Actions ↓', kids: 1, inMain: true });
+  assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, 'native markup, ours ignored');
+  assert.equal(await buttonForms('/svc-tall'), true, 'forms are as served');
+  const armJump = () => evaluate('window.hrefBefore = location.href; window.historyBefore = history.length; window.hashes = 0; addEventListener("hashchange", () => window.hashes++)');
+  await armJump();
+  // Mouse.
+  await click('#monit-toolkit-jump a');
+  await jumpedClean('mouse');
+  assert.equal(await evaluate('(() => { const r = document.querySelector("#buttons").getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < 3 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1; })()'), true, 'the buttons are centred, or the page ends first');
+  // Keyboard, on a fresh load (the mouse click moved the focus starting point): Tab reaches the link, Enter does the same.
+  await visit('/svc-tall', settingsOrigin);
+  await armJump();
+  for (let i = 0; i < 12 && !(await focused('document.querySelector("#monit-toolkit-jump a")')); i++) await key('Tab', 'Tab', 9);
+  assert.equal(await focused('document.querySelector("#monit-toolkit-jump a")'), true, 'Tab reaches the link');
+  assert.equal(await style('#monit-toolkit-jump a', 'outlineStyle'), 'solid', 'a visible focus ring');
+  await key('Enter', 'Enter', 13);
+  await jumpedClean('keyboard');
+  // Reduced motion: the scroll is instant (checked in the same task as the click).
+  await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await toTop();
+  assert.equal(await evaluate('(() => { document.querySelector("#monit-toolkit-jump a").click(); return ' + buttonsSeen + '; })()'), true, 'reduced motion: instant');
+  await jumpedClean('reduced motion');
+  await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+  // Readable and quiet in both themes: link colour against the page, small, centred.
+  await toTop();
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') await evaluate(box('theme') + '.click()');
+    const look = await evaluate(`(() => { const p = document.querySelector('#monit-toolkit-jump'), s = getComputedStyle(p), a = getComputedStyle(p.querySelector('a'));
+      return { link: a.color, bg: getComputedStyle(document.body).backgroundColor, size: s.fontSize, align: s.textAlign, inContent: p.getBoundingClientRect().width <= document.querySelector('#main').clientWidth }; })()`);
+    assert.ok(contrast(look.link, look.bg) >= 4.5, theme + ' link ' + look.link + ' on ' + look.bg + ': ' + contrast(look.link, look.bg));
+    assert.deepEqual([look.size, look.align, look.inContent], ['13px', 'center', true], theme);
+  }
+  await evaluate(box('theme') + '.click()');
+  // Switch off: gone at once, remembered, off after a reload and before the first paint; back on; reset.
+  await toTop();
+  await evaluate(box('jump-to-actions') + '.click()');
+  assert.equal(await jumpCount(), 0);
+  assert.equal(await evaluate('document.querySelectorAll("[data-monit-toolkit]").length'), 0, 'nothing of ours is left');
+  assert.equal((await storedSettings())['jump-to-actions'], false);
+  await visit('/svc-tall', settingsOrigin);
+  assert.equal(await jumpCount(), 0);
+  assert.equal((await earlyState()).tweaks.includes('jump-to-actions'), false);
+  assert.equal(await evaluate(box('jump-to-actions') + '.checked'), false);
+  await evaluate(box('jump-to-actions') + '.click()');
+  assert.equal(await jumpCount(), 1);
+  await evaluate(source); // A second injection adds nothing.
+  assert.equal(await jumpCount(), 1);
+  await evaluate(box('jump-to-actions') + '.click()');
+  await evaluate('document.querySelector("#monit-toolkit-panel button").click()'); // Reset starts it.
+  assert.equal(await jumpCount(), 1);
+  assert.equal(await stored(settingsKey), null);
+  // Placement without a status table: directly before the buttons, or before the block that holds them.
+  for (const [path, next] of [['/svc-tall-nostatus', 'buttons'], ['/svc-tall-nested', 'buttons-wrap']]) {
+    await visit(path, settingsOrigin);
+    assert.equal(await jumpCount(), 1, path);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-jump").nextElementSibling.id'), next, path);
+    assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
+  }
+  await visit('/runtime-tall', settingsOrigin);
+  assert.equal(await jumpCount(), 1, 'a tall Runtime page');
+  assert.equal(await evaluate('document.querySelector("#monit-toolkit-jump").nextElementSibling.id'), 'status-table');
+  assert.equal(await buttonForms('/runtime-tall'), true);
+  // The check is made as the feature starts. Chrome's window here is 780x380 and the short service page's buttons begin at about
+  // 417px, so that page gets the link; in a window that shows its buttons it gets none. Everything else gets none at either size.
+  await visit('/sample-worker', settingsOrigin);
+  assert.equal(await evaluate('innerHeight < document.querySelector("#buttons").getBoundingClientRect().top'), true);
+  assert.equal(await jumpCount(), 1, 'the short service page in the 380px-high window');
+  await command('Emulation.setDeviceMetricsOverride', { width: 1000, height: 800, deviceScaleFactor: 1, mobile: false });
+  await until('innerHeight === 800');
+  for (const path of ['/sample-worker', '/_runtime', '/svc-readonly', '/runtime-readonly', '/svc-tall-readonly', '/svc-tall-noform', '/', '/_viewlog', '/_about', '/missing', '/bad', '/lookalike-buttons', '/lookalike-nav']) {
+    await visit(path, settingsOrigin);
+    assert.equal(await jumpCount(), 0, path + ' has no jump link');
+  }
+  await visit('/svc-tall', settingsOrigin);
+  assert.equal(await jumpCount(), 1, 'a tall page still gets it in a tall window');
+  await command('Emulation.clearDeviceMetricsOverride');
+  await until('innerHeight !== 800');
+  for (const path of ['/', '/_viewlog', '/_about', '/missing', '/bad', '/lookalike-buttons', '/lookalike-nav', '/_runtime', '/svc-readonly', '/svc-tall-readonly', '/svc-tall-noform']) {
+    await visit(path, settingsOrigin);
+    assert.equal(await jumpCount(), 0, path + ' has no jump link at any window size');
+  }
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Tab status (on a dedicated origin with empty settings). The title is Monit's own title plus what we add.
   const monitTitle = 'Monit: fixture-node';
@@ -1345,13 +1466,11 @@ try {
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Confirm risky actions (default on). Real clicks on Monit's own submit buttons; the dialog is seen and answered over DevTools.
   const svcAsks = [['stop', 'Stop sample-worker?'], ['restart', 'Restart sample-worker?'], ['unmonitor', 'Disable monitoring of sample-worker?']];
-  const buttonForms = fixture => evaluate('Array.from(document.querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n") === Array.from(new DOMParser().parseFromString(' +
-    JSON.stringify(pages.get(fixture)) + ', "text/html").querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n")');
   await visit('/sample-worker');
   assert.equal(await evaluate(box('confirm-actions') + '.checked'), true, 'on by default');
   assert.equal(await buttonForms('/sample-worker'), true, 'service forms are as served');
   assert.equal(await evaluate('document.querySelectorAll("#buttons form").length'), 5);
-  assert.equal(await evaluate('document.querySelector("[data-monit-toolkit]")'), null, 'nothing of ours is inserted');
+  assert.equal(await evaluate('document.querySelector("[data-monit-toolkit]:not(#monit-toolkit-jump, #monit-toolkit-jump *)")'), null, 'nothing of ours is inserted (apart from the jump link: the 380px-high window hides the buttons)');
   for (const [action, message] of svcAsks) {
     await visit('/sample-worker');
     await pressSubmit(action + ' dismissed', goes(action), { ask: message, answer: false, sent: null });
@@ -1440,7 +1559,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection).');
 } finally {
   clearTimeout(timer);
   chrome.kill();
