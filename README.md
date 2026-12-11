@@ -1,6 +1,6 @@
 # Monit Toolkit
 
-**Version 0.3.3**
+**Version 0.3.4**
 
 Monit Toolkit refines the native Monit web interface with one dependency-free userscript. It adds a dark mode that makes service status colors, tables, and logs easier to read, plus a few small layout tweaks (see Customization). In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
 
@@ -12,6 +12,10 @@ Monit Toolkit refines the native Monit web interface with one dependency-free us
 4. Use **Dark mode** beside the version link, or at the top of About and native error pages. Tab to the button and press Space or Enter. Pressed means dark. Turning it off restores Monit's light colours with the toggle still available; the layout tweaks stay on.
 
 Dark is the default. Each page reads the origin-local preference, including on native refresh. With storage blocked, a selection lasts for the current page.
+
+### Refresh without a white flash
+
+Monit reloads its pages on a timer. On a dashboard the script has seen before, it applies the theme and layout tweaks before the page is drawn, so the refresh no longer flashes white. The very first visit to a dashboard can still flash once, because the script has not yet learned that the address is Monit. A browser with storage blocked never learns that, so it behaves as before and can flash on each refresh. If a page on a known address turns out not to be Monit's, the script removes everything it added.
 
 ## Customization
 
@@ -47,7 +51,7 @@ Change `DEFAULT_THEME` to `light` to make the native theme the default for new p
 
 ## Privacy and removal
 
-The script activates only in a top-level HTML document that has Monit's own structure, with no privileged grants. It adds a stylesheet and a button. It makes no requests and uses system fonts. Native navigation, authentication, service forms, log content and refresh metadata remain under Monit's control. The only stored value is `dark` or `light` under `monit-toolkit.theme.v1`. The earlier key `sentinel01.monit-dark.theme.v1` is read, never written, so an existing choice carries over.
+The script activates only in a top-level HTML document that has Monit's own structure, with no privileged grants. It adds a stylesheet and a button. It makes no requests and uses system fonts. Native navigation, authentication, service forms, log content and refresh metadata remain under Monit's control. The only stored value is `dark` or `light` under `monit-toolkit.theme.v1`. It is written on the first recognised load, and again whenever you press the button; its presence is how the script knows an address is Monit's. The earlier key `sentinel01.monit-dark.theme.v1` is read, never written, so an existing choice carries over to the current key on first load. Removing the current key resets your choice and costs one white flash on the next load.
 
 To uninstall, disable or remove the script in the manager and reload. To reset the preference, remove only that key from the dashboard origin's local storage.
 
@@ -55,7 +59,7 @@ To uninstall, disable or remove the script in the manager and reload. To reset t
 
 The supplied Monit 6.1.0 archive matched the audited source byte-for-byte by SHA-256. Both historical 5.34.3 exports matched the navigation guard. The overview had three category tables and a 30-second refresh, and runtime used a status table and 1000-second refresh. The fixtures contain synthetic data. [Renderer map](docs/monit-6.1.0-rendering.md)
 
-Run `node --check monit-toolkit.user.js` for syntax. With Node 24 and Chrome for Testing available, set `CHROME_PATH` to the browser executable and run `node tests/browser.mjs` from this directory. Chrome receives fixture responses over its debugging pipe. The test uses a temporary browser profile and injects the script at DOM readiness.
+Run `node --check monit-toolkit.user.js` for syntax. With Node 24 and Chrome for Testing available, set `CHROME_PATH` to the browser executable and run `node tests/browser.mjs` from this directory. Chrome receives fixture responses over its debugging pipe. The test uses a temporary browser profile and injects the script at new-document time, before the page's `<html>` element necessarily exists, as a userscript manager does at document-start.
 
 On 2026-12-06 the v0.3.0 syntax checks and offline suite passed in Chrome for Testing 158.0.8127.107. All seven synthetic page layouts rendered with the theme. Checks covered keyboard activation, focus, native light restoration, stored theme across navigation and a one-second fixture refresh, duplicate injection, blocked storage, a same-origin frame, MIME and origin restrictions, and preservation of native forms and links. The request trace contained only expected fixture navigation and native favicon requests. A second run using the complete embedded 6.1.0 stylesheet also passed. The userscript managers were outside these runs.
 
@@ -67,8 +71,11 @@ On 2026-12-10 the v0.3.2 `node --check` and offline Chrome suite passed with Chr
 
 On 2026-12-10 the v0.3.3 `node --check` and offline Chrome suite passed with Chrome for Testing. The suite added checks, in dark and light mode, that the centre top-bar cell is hidden while the first and last cells and the toggle stay visible, that the Status header starts at the same position in all three overview fixture tables, that the first-column minimum width is released at a 375px viewport, and that native markup is unchanged. Scratch copies with each tweak disabled, or with its CSS broken, made the matching assertion fail. Userscript managers, real Monit pages and real service names were not exercised.
 
+On 2026-12-10 the v0.3.4 `node --check` and offline Chrome suite passed with Chrome for Testing. The suite records what the script had applied by the time the page body exists: nothing on the first load of a fresh address or with storage blocked, and the theme attribute, tweak attribute and stylesheet on the next load (dark or stored light). On a known address it checked that a ping reply, lookalike pages and a page with a frame end with no stylesheet, attributes or button, and that plain-text and XML responses stay unthemed. It confirmed that a choice stored only under the earlier key is copied to the current key on first load while the earlier key is kept. Earlier checks (refresh, frames, duplicate injection, keyboard, hover, blocked storage, several origins and a sub-path) still passed. Scratch copies without the early phase, and without the not-Monit cleanup, made the matching assertions fail. The suite cannot show real painting or userscript-manager timing. Userscript managers and live dashboards were not exercised.
+
 ### Remaining acceptance checks
 
+- Watch several refresh cycles on the live dashboard in Firefox with Violentmonkey, and in Tampermonkey, to confirm there is no white flash. Whether a manager injects before the first paint depends on the browser and the manager, and this suite cannot show it.
 - Confirm on the live dashboard that the promo is hidden, that Status lines up across System, Program, Filesystem and Host at desktop width, and that 200px suits the real service names.
 - Confirm in Tampermonkey and Violentmonkey that the two port-2812 include patterns match a real dashboard on HTTP and HTTPS.
 - Confirm on a live dashboard that the navigation version link, the About heading and the error-page signature really begin with "Monit"; the fixtures are synthetic.

@@ -1,13 +1,13 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.3
+// @version      0.3.4
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
 // @noframes
 // @grant        none
-// @run-at       document-end
+// @run-at       document-start
 // ==/UserScript==
 
 (() => {
@@ -22,23 +22,10 @@
   // Layout tweaks, independent of the theme. Set one to false to turn it off.
   const TWEAKS = { 'hide-promo': true, 'align-columns': true };
 
-  // Fail closed in a frame or on a non-HTML response. No address check: page structure decides.
+  // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
   if (window.top !== window.self ||
-      document.contentType !== 'text/html' || !document.body ||
+      document.contentType !== 'text/html' ||
       document.getElementById(STYLE_ID)) return;
-
-  // _ping and _getid can also be served as text/html. Only theme native UI.
-  // Every shape must carry Monit's own name, since any address may match the include.
-  const isMonit = el => /^monit\b/i.test(el?.textContent.trim() ?? '');
-  const navTable = document.querySelector('#main table#nav');
-  const nav = isMonit(navTable?.querySelector('a[href$="_about"]')) ? navTable : null;
-  const about = location.pathname.endsWith('/_about') && document.title === 'about monit' &&
-    isMonit(document.querySelector('body > h1 a'));
-  // The two upstream error templates share a reason heading and a signature link.
-  const errorHeading = document.querySelector('body > h2');
-  const errorPage = errorHeading && isMonit(document.querySelector('body > hr + a > font')) &&
-    document.title.replace(/^\d{3} /, '') === errorHeading.textContent.trim();
-  if (!nav && !about && !errorPage) return;
 
   // All dark palette values and density settings are centralized here.
   const css = `
@@ -231,45 +218,91 @@
     #${BUTTON_ID}:focus-visible { outline: 2px solid var(--md-focus, #356eb1); outline-offset: 2px; }
   `;
 
+  const valid = value => value === 'light' || value === 'dark';
   let theme = DEFAULT_THEME;
+  let known = false; // A stored value means this address was recognised as Monit before.
   try {
-    const valid = value => value === 'light' || value === 'dark';
     const saved = localStorage.getItem(KEY);
     const legacy = localStorage.getItem(LEGACY_KEY);
     if (valid(saved)) theme = saved;
     else if (valid(legacy)) theme = legacy;
-  } catch { /* Storage blocked: current-page toggle still works. */ }
+    known = valid(saved) || valid(legacy);
+  } catch { /* Storage blocked: never known, so the theme starts at the ready phase. */ }
 
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = css;
-  (document.head || document.documentElement).append(style);
-
-  const button = document.createElement('button');
-  button.type = 'button'; // Never submit a native Monit service-action form.
-  button.id = BUTTON_ID;
-  button.textContent = 'Dark mode';
-  button.setAttribute('aria-label', 'Dark mode');
-
   const tweaks = Object.keys(TWEAKS).filter(name => TWEAKS[name]).join(' ');
-  if (tweaks) document.documentElement.setAttribute(TWEAK_ATTR, tweaks);
 
-  const apply = () => {
-    document.documentElement.setAttribute(ATTR, theme);
-    button.setAttribute('aria-pressed', String(theme === 'dark'));
-    button.title = theme === 'dark' ? 'Switch to native light theme' : 'Switch to dark theme';
+  // Idempotent. Appends to <html>: <head> may not exist yet.
+  const install = () => {
+    const root = document.documentElement;
+    root.setAttribute(ATTR, theme);
+    if (tweaks) root.setAttribute(TWEAK_ATTR, tweaks);
+    if (!style.isConnected) root.append(style);
   };
-  button.addEventListener('click', () => {
-    theme = theme === 'dark' ? 'light' : 'dark';
-    apply();
-    try { localStorage.setItem(KEY, theme); } catch { /* No storage available. */ }
-  });
+  const uninstall = () => {
+    style.remove();
+    document.documentElement?.removeAttribute(ATTR);
+    document.documentElement?.removeAttribute(TWEAK_ATTR);
+  };
 
-  // Append only our own control; do not replace native DOM or intercept events.
-  const navCell = nav?.querySelector('tr > td:last-child');
-  const navParagraph = navCell?.querySelector('p.right');
-  const host = navParagraph || navCell;
-  if (host) host.append(button);
-  else document.body.prepend(button);
-  apply();
+  // Known address: theme before first paint. At document-start <html> may not exist yet.
+  if (known) {
+    if (document.documentElement) install();
+    else {
+      const watch = new MutationObserver(() => {
+        if (!document.documentElement) return;
+        watch.disconnect();
+        install();
+      });
+      watch.observe(document, { childList: true });
+    }
+  }
+
+  // Ready phase: recognise the page, then keep or undo everything the early phase did.
+  const ready = () => {
+    // _ping and _getid can also be served as text/html. Only theme native UI.
+    // Every shape must carry Monit's own name, since any address may match the include.
+    const isMonit = el => /^monit\b/i.test(el?.textContent.trim() ?? '');
+    const navTable = document.querySelector('#main table#nav');
+    const nav = isMonit(navTable?.querySelector('a[href$="_about"]')) ? navTable : null;
+    const about = location.pathname.endsWith('/_about') && document.title === 'about monit' &&
+      isMonit(document.querySelector('body > h1 a'));
+    // The two upstream error templates share a reason heading and a signature link.
+    const errorHeading = document.querySelector('body > h2');
+    const errorPage = errorHeading && isMonit(document.querySelector('body > hr + a > font')) &&
+      document.title.replace(/^\d{3} /, '') === errorHeading.textContent.trim();
+    if (!document.body || (!nav && !about && !errorPage)) return uninstall();
+
+    install();
+    const button = document.createElement('button');
+    button.type = 'button'; // Never submit a native Monit service-action form.
+    button.id = BUTTON_ID;
+    button.textContent = 'Dark mode';
+    button.setAttribute('aria-label', 'Dark mode');
+
+    const apply = () => {
+      document.documentElement.setAttribute(ATTR, theme);
+      button.setAttribute('aria-pressed', String(theme === 'dark'));
+      button.title = theme === 'dark' ? 'Switch to native light theme' : 'Switch to dark theme';
+    };
+    button.addEventListener('click', () => {
+      theme = theme === 'dark' ? 'light' : 'dark';
+      apply();
+      try { localStorage.setItem(KEY, theme); } catch { /* No storage available. */ }
+    });
+
+    // Append only our own control; do not replace native DOM or intercept events.
+    const navCell = nav?.querySelector('tr > td:last-child');
+    const navParagraph = navCell?.querySelector('p.right');
+    const host = navParagraph || navCell;
+    if (host) host.append(button);
+    else document.body.prepend(button);
+    apply();
+    // Marks this address as known for the next load. Also carries a legacy choice forward.
+    try { if (!valid(localStorage.getItem(KEY))) localStorage.setItem(KEY, theme); } catch { /* No storage. */ }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true });
+  else ready();
 })();

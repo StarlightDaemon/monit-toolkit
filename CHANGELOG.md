@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.4] — 2026-12-10
+
+- No more white flash on the periodic refresh. The script now starts before the page is drawn. On a dashboard it has seen before, it sets the theme and layout tweaks straight away, so the refreshed page is dark from its first frame.
+- The first visit to a dashboard (or a browser with storage blocked) can still flash once, because the script cannot yet know the page is Monit's. After that first visit, the address counts as known.
+- On a known address, a page that turns out not to be Monit's (for example a ping reply) has everything removed again after loading: no style, no attributes, no button. Non-HTML responses are never touched.
+- The theme choice is now saved on the first recognised load as well as when you press the button. A choice stored only under the earlier key is copied to the current key on first load; the earlier key is still never written or deleted.
+- Offline tests now inject the script at document start, record what was applied before the page body exists, and cover first visit, known address, stored light theme, cleanup on lookalikes, and the earlier-key carry-forward.
+
 ## [0.3.3] — 2026-12-10
 
 - Added layout tweaks, which work in both dark and light mode. The Dark mode button still switches colours only. Each tweak has an on/off switch in the `TWEAKS` list at the top of the script.

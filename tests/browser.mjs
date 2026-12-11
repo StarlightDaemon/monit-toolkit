@@ -134,6 +134,14 @@ function nativeSnapshot() {
   return Array.from(document.querySelectorAll(selectors), el => el.outerHTML).join('\n');
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
+const bothTweaks = 'hide-promo align-columns';
+// What the early phase had done by the time <body> appeared.
+const none = { theme: null, tweaks: null, style: false };
+const applied = theme => ({ theme, tweaks: bothTweaks, style: true });
+const earlyState = () => evaluate('window.earlyState');
+const bare = () => evaluate('document.documentElement.attributes.length === 0 && ' +
+  'document.getElementById("monit-toolkit-style") === null && ' +
+  'document.querySelector("#monit-toolkit-toggle") === null');
 // Layout tweaks must hold in whichever theme is showing.
 async function tweakChecks(label) {
   assert.equal(await style('#nav td:nth-child(2)', 'visibility'), 'hidden', label + ' promo');
@@ -167,13 +175,28 @@ try {
       localStorage.setItem('seeded', '1');
       localStorage.setItem(${JSON.stringify(legacyPref)}, 'light');
     }
-    document.addEventListener('DOMContentLoaded', () => {
-      window.nativeBefore = (${nativeSnapshot})();
-      ${source}
-      window.fixtureReady = true;
-    });` });
-  for (const path of ['/', '/sample-worker', '/_runtime', '/_about', '/_viewlog', '/missing', '/bad']) {
+    // Listeners fire in registration order: snapshot, then the script's ready phase, then fixtureReady.
+    document.addEventListener('DOMContentLoaded', () => { window.nativeBefore = (${nativeSnapshot})(); });
+    // The script is injected at new-document time, so its early phase runs while <html> may not exist.
+    ${source}
+    // Registered after the script's own observer, so it sees what the early phase did once <body> exists.
+    // Either way it runs before the script's ready phase, which waits for a later DOMContentLoaded listener.
+    new MutationObserver((records, probe) => {
+      if (!document.body) return;
+      probe.disconnect();
+      const root = document.documentElement;
+      window.earlyState = {
+        theme: root.getAttribute('data-monit-toolkit-theme'),
+        tweaks: root.getAttribute('data-monit-toolkit-tweaks'),
+        style: document.getElementById('monit-toolkit-style') !== null,
+      };
+    }).observe(document, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', () => { window.fixtureReady = true; });` });
+  for (const [i, path] of ['/', '/sample-worker', '/_runtime', '/_about', '/_viewlog', '/missing', '/bad'].entries()) {
     await visit(path);
+    // First-ever load of a fresh origin applies nothing early, then marks the address as known.
+    assert.deepEqual(await earlyState(), i === 0 ? none : applied('dark'), path);
+    if (i === 0) assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), 'dark');
     assert.equal(await evaluate(pressed), 'true', path);
     assert.equal(await style('body', 'backgroundColor'), 'rgb(17, 20, 24)', path);
     assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
@@ -221,6 +244,7 @@ try {
     }
   }
   await visit('/');
+  assert.deepEqual(await earlyState(), applied('dark'));
   for (let i = 0; i < 10 && !(await evaluate('document.activeElement === ' + button)); i++)
     await key('Tab', 'Tab', 9);
   assert.equal(await evaluate('document.activeElement === ' + button), true);
@@ -233,48 +257,73 @@ try {
   await evaluate(button + '.click()');
   assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), 'light');
   await visit('/_about');
+  assert.deepEqual(await earlyState(), applied('light'));
   assert.equal(await evaluate(pressed), 'false');
+  assert.equal(await style('body', 'backgroundColor'), 'rgb(255, 255, 255)');
   await visit('/refresh');
+  assert.deepEqual(await earlyState(), applied('light'));
   const firstLoad = await evaluate('performance.timeOrigin');
   expectedDocuments.push(origin + '/refresh');
   await until('window.fixtureReady && performance.timeOrigin !== ' + firstLoad);
+  assert.deepEqual(await earlyState(), applied('light')); // The reloaded page is themed before the body too.
   assert.equal(await evaluate(pressed), 'false');
   assert.equal(requests.filter(url => url === origin + '/refresh').length, 2);
   await visit('/storage');
+  assert.deepEqual(await earlyState(), none); // Blocked storage: never known.
   assert.equal(await evaluate(pressed), 'true');
   await evaluate(button + '.click()');
   assert.equal(await evaluate(pressed), 'false');
   for (const site of otherOrigins) {
     await visit('/', site);
+    assert.deepEqual(await earlyState(), none, site); // Fresh origin.
+    assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), 'dark', site);
     assert.equal(await evaluate(pressed), 'true', site);
     assert.equal(await style('body', 'backgroundColor'), 'rgb(17, 20, 24)', site);
   }
   for (const path of ['/monit/', '/monit/_about']) {
     await visit(path);
+    assert.deepEqual(await earlyState(), applied('light'), path);
     assert.equal(await evaluate(pressed), 'false', path); // Stored light on this origin.
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-style").length'), 1, path);
   }
-  // Previous key only: loads light, then the toggle writes the new key and leaves the old one.
+  // Previous key only: loads light, the first load carries it into the new key, the old key stays.
   await visit('/', legacyOrigin);
+  assert.deepEqual(await earlyState(), applied('light')); // The previous key already marks the address as known.
   assert.equal(await evaluate(pressed), 'false');
-  assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), null);
+  assert.equal(await style('body', 'backgroundColor'), 'rgb(255, 255, 255)');
+  assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), 'light');
+  assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(legacyPref) + ')'), 'light');
   await evaluate(button + '.click()');
   assert.equal(await evaluate(pressed), 'true');
   assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(pref) + ')'), 'dark');
   assert.equal(await evaluate('localStorage.getItem(' + JSON.stringify(legacyPref) + ')'), 'light');
   await visit('/', legacyOrigin);
+  assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
-  for (const path of ['/_ping', '/plain', '/xml', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/frame']) {
+  // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
+  for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error']) {
     await visit(path);
-    assert.equal(await evaluate(button), null);
+    assert.deepEqual(await earlyState(), applied('light'), path);
+    assert.equal(await evaluate(button), null, path);
+    assert.equal(await bare(), true, path);
   }
+  // Non-HTML responses are never touched at all.
+  await visit('/plain');
+  assert.deepEqual(await earlyState(), none);
+  assert.equal(await bare(), true);
+  await visit('/xml');
+  assert.deepEqual(await earlyState(), none); // Chrome's XML viewer has a body; nothing was applied.
+  assert.equal(await evaluate('document.getElementById("monit-toolkit-style") === null && !document.documentElement.hasAttribute("data-monit-toolkit-theme")'), true);
+  await visit('/frame'); // A non-Monit HTML page with a Monit frame in it.
+  assert.deepEqual(await earlyState(), applied('light'));
+  assert.equal(await bare(), true);
   expectedDocuments.push(origin + '/sample-worker');
   await until('document.querySelector("iframe").contentDocument?.querySelector("#nav")');
   await evaluate('document.querySelector("iframe").contentWindow.eval(' + JSON.stringify(source) + ')');
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("button")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks.');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks.');
 } finally {
   clearTimeout(timer);
   chrome.kill();
