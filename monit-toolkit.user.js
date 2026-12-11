@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.16
+// @version      0.3.17
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.16';
+  const VERSION = '0.3.17';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -46,6 +46,7 @@
     { id: 'row-highlight', label: 'Row highlight', hint: 'Tints the overview row under the pointer or keyboard focus.', on: true },
     { id: 'pills-light', label: 'Readable pills in light mode', hint: 'Darker status colours for pills on the light page.', on: true },
     { id: 'jump-to-actions', label: 'Jump to actions', hint: 'On long pages, a link at the top that scrolls to the action buttons.', on: true, run: () => jumpToActions() },
+    { id: 'narrow-tables', label: 'Narrow-window tables', hint: 'On a narrow window, a wide table scrolls sideways on its own.', on: true },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -260,6 +261,26 @@
       html[${TWEAK_ATTR}~="align-columns"] #header-row tr:first-child > th:first-child {
         width: auto;
         min-width: 0;
+      }
+      /* narrow-tables: a table cannot scroll itself, so it becomes a block that does (same 95% width, margins and cap as
+         before) and its tbody becomes the table that is as wide as its content, at least the block. A table that fits looks
+         the same; a wide one scrolls inside its own box instead of widening #main. Display only: it sits after the problems-only
+         rules, whose selectors are more specific, so hidden tables and rows stay hidden. */
+      html[${TWEAK_ATTR}~="narrow-tables"] :is(#header-row, #status-table) {
+        display: block;
+        overflow-x: auto;
+      }
+      html[${TWEAK_ATTR}~="narrow-tables"] :is(#header-row, #status-table) > tbody {
+        display: table;
+        width: 100%;
+        table-layout: inherit;
+      }
+      /* The service page's button row is five forms wide in a table. Dark mode already wraps it (above); the light page did not,
+         and it alone would widen #main, so with this feature on, light wraps it the same way. */
+      html[${ATTR}="light"][${TWEAK_ATTR}~="narrow-tables"] #buttons tr {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
       }
     }
     /* Native semantic classes: preserve the meaning, not the old neon hues. */
