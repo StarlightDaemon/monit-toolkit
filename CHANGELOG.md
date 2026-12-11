@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.10] — 2026-12-10
+
+- New feature `status-summary` (on by default, switchable in the settings panel): on the overview, one quiet line under the banner counting the services in each state, for example `4 services: 2 OK, 1 failing, 1 initializing — sample-worker`. Zero counts are left out; the order is OK, failing, changed, initializing, not monitored, other. When anything is failing or changed, their names follow after a dash as links to their service pages (links of our own; Monit's rows are untouched). Switching it off removes the line at once.
+- The line is a `div` of our own with `role="status"`, built with DOM methods (page text is never inserted as markup), placed directly after the banner table. It is small, muted and centred in both themes, with the failing count and names in the theme's red.
+- `make` moved out of the settings-panel code so script features can share it, and a small `own` helper marks inserted elements with `data-monit-toolkit`.
+- Offline tests: exact summary text on the overview and on all-OK, single-service, changed/not-monitored, multi-status and uncoloured-status variants; absence on service, runtime, log, About, error and lookalike pages; position, colours and size in dark and light; Monit's own elements unchanged; switch off, persistence, reset and second injection. Default-feature expectations now list `status-summary` and are built from one list in the test file. One focus check now targets Monit's own `sample-worker` link in `#header-row`, because the summary also has a link of that name.
+
 ## [0.3.9] — 2026-12-10
 
 - New feature `tab-status` (on by default, switchable in the settings panel): the browser tab's title shows how many services are not OK. On the overview it reads `(N not OK) Monit: <host>` when N services are failed or changed, and is left as Monit wrote it when none are. On a service, Runtime or log page it starts with the page's name (`sample-worker · Monit: <host>`), and a service whose Status row has a red or orange status also gets `(not OK) `. About and error pages are untouched. Switching it off restores the exact original title at once.

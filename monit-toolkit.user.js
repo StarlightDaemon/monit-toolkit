@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.9
+// @version      0.3.10
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,10 +19,11 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.9';
+  const VERSION = '0.3.10';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
+  const SUMMARY_ID = 'monit-toolkit-summary';
   // Every switchable feature. `on` is the default; the settings panel overrides it per address.
   // A feature that runs script has `run({ nav })`, which returns its cleanup function. It starts in the ready phase
   // on a recognised page when the feature is on, and its cleanup runs when the feature is switched off.
@@ -33,6 +34,7 @@
     { id: 'content-width', label: 'Limit content width', hint: 'Caps tables at a comfortable width on very wide screens.', on: true },
     { id: 'compact-rows', label: 'Compact rows', hint: 'Tighter rows, to fit more on screen.', on: false },
     { id: 'tab-status', label: 'Status in tab title', hint: 'Shows how many services are not OK in the browser tab.', on: true, run: ctx => tabStatus(ctx) },
+    { id: 'status-summary', label: 'Status summary', hint: 'One line under the banner with the count of services in each state.', on: true, run: () => statusSummary() },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -334,6 +336,18 @@
     }
     html[${ATTR}="dark"] #${PANEL_ID} .mt-hint { color: var(--md-muted); }
     #${PANEL_ID} :focus-visible { outline: 2px solid var(--md-focus, #356eb1); outline-offset: 2px; }
+    /* status-summary: one quiet line under the banner. Our own element; nothing of Monit's is restyled. */
+    #${SUMMARY_ID} {
+      box-sizing: border-box;
+      margin: 0 auto;
+      padding: 0 12px;
+      color: #4b5867;
+      font: 13px/1.5 system-ui, sans-serif;
+      text-align: center;
+    }
+    #${SUMMARY_ID} .mt-bad { color: #b3261e; }
+    html[${ATTR}="dark"] #${SUMMARY_ID} { color: var(--md-muted); font-family: var(--md-font); }
+    html[${ATTR}="dark"] #${SUMMARY_ID} .mt-bad { color: var(--md-red) !important; }
     @media print { #${SETTINGS_ID}, #${PANEL_ID} { display: none !important; } }
   `;
 
@@ -373,6 +387,18 @@
     reconcile?.();
   };
 
+  const make = (tag, props, ...kids) => {
+    const el = Object.assign(document.createElement(tag), props);
+    el.append(...kids);
+    return el;
+  };
+  // An element of ours that a script feature inserts into the page: marked so it can be told from Monit's own markup.
+  const own = (tag, props, ...kids) => {
+    const el = make(tag, props, ...kids);
+    el.setAttribute('data-monit-toolkit', '');
+    return el;
+  };
+
   // Reads every overview data row: { row, name, href, state, pending }. Never writes.
   // state: failed (any red span), else changed (orange or yellow), else initializing (blue), else unmonitored (gray),
   // else ok (green), else other. pending: the status cell mentions a queued action ("restart pending").
@@ -388,6 +414,35 @@
         state, pending: /pending/i.test(status.textContent) };
     });
   const notOk = service => service.state === 'failed' || service.state === 'changed';
+
+  // status-summary: on the overview only, one line after the banner with the count in each state, and the failing
+  // or changed services as links of our own (same href as Monit's row link). Built with DOM methods only.
+  const statusSummary = () => {
+    const banner = document.querySelector('#header');
+    const services = banner && document.querySelector('#header-row') ? classifyRows() : [];
+    if (!services.length) return () => {};
+    const n = services.length;
+    const groups = [['ok', 'OK'], ['failed', 'failing'], ['changed', 'changed'], ['initializing', 'initializing'],
+      ['unmonitored', 'not monitored'], ['other', 'other']]
+      .map(([state, label]) => [services.filter(s => s.state === state).length, label, state === 'failed'])
+      .filter(([count]) => count);
+    const line = own('div', { id: SUMMARY_ID }, n + (n === 1 ? ' service: ' : ' services: '));
+    line.setAttribute('role', 'status');
+    groups.forEach(([count, label, bad], i) => {
+      if (i) line.append(', ');
+      line.append(bad ? own('span', { className: 'mt-bad', textContent: count + ' ' + label }) : count + ' ' + label);
+    });
+    const problems = services.filter(notOk);
+    if (problems.length) line.append(' \u2014 ');
+    problems.forEach((service, i) => {
+      if (i) line.append(', ');
+      const name = own(service.href === null ? 'span' : 'a', { className: 'mt-bad', textContent: service.name });
+      if (service.href !== null) name.setAttribute('href', service.href);
+      line.append(name);
+    });
+    banner.after(line);
+    return () => line.remove();
+  };
 
   // tab-status: the overview shows how many services are not OK; other shell pages show the breadcrumb
   // (and "(not OK)" on a failing service). About and error pages are left alone. Cleanup restores the title.
@@ -457,11 +512,6 @@
     button.textContent = 'Dark mode';
     button.setAttribute('aria-label', 'Dark mode');
 
-    const make = (tag, props, ...kids) => {
-      const el = Object.assign(document.createElement(tag), props);
-      el.append(...kids);
-      return el;
-    };
     const row = (setting, label, hint) => {
       const input = make('input', { type: 'checkbox' });
       input.dataset.setting = setting;
