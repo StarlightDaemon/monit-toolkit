@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.21
+// @version      0.3.22
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.21';
+  const VERSION = '0.3.22';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -32,6 +32,9 @@
   const COUNTDOWN_MIN = 10; // Below this interval a once-a-second countdown would only flicker.
   const PROBLEMS_ID = 'monit-toolkit-problems';
   const SHOW_ATTR = 'data-monit-toolkit-show'; // problems-only: marks a pending row or a table that must stay visible.
+  const FILTER_ID = 'monit-toolkit-filter';
+  const FILTER_KEY = 'monit-toolkit.filter.v1'; // sessionStorage (this tab only): the filter text, and whether the box had focus and where its caret was.
+  const FILTERED_ATTR = 'data-monit-toolkit-filtered'; // service-filter: marks a row, or a table, that the filter hides.
   const LOG_NOTICE_BYTES = 1040000; // Monit puts only the first 1,048,576 bytes of the log file on the page.
   // Every switchable feature. `on` is the default; the settings panel overrides it per address.
   // A feature that runs script has `run({ nav, switchFeature, loaded })` (loaded: the page is just loading, not a switch pressed in the panel), which returns its cleanup function. It starts in the ready phase
@@ -55,6 +58,7 @@
     { id: 'wall-mode', label: 'Wall display mode', hint: 'On the overview, hides the bars and enlarges the text. Escape leaves it.', on: false, run: ctx => wallMode(ctx) },
     { id: 'refresh-countdown', label: 'Refresh countdown', hint: 'Shows when the page was loaded and when it will next reload.', on: false, run: () => refreshCountdown() },
     { id: 'relative-times', label: 'Relative times', hint: 'Adds "3 min ago" after dates. Assumes this browser and the Monit host share a time zone.', on: true, run: () => relativeTimes() },
+    { id: 'service-filter', label: 'Service filter', hint: 'A box on the overview that hides services whose names do not match.', on: false, run: ctx => serviceFilter(ctx) },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -270,6 +274,10 @@
     html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) table#header-row { font-size: 1.5em; }
     html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) :is(#${SUMMARY_ID}, #${PROBLEMS_ID}) { font-size: 20px; }
     html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) #${PROBLEMS_ID} button { font-size: 18px; }
+    html[${TWEAK_ATTR}~="wall-mode"]:has(#main table#header-row) #${FILTER_ID} { font-size: 20px; }
+    /* service-filter: the filter only sets FILTERED_ATTR; this rule is the whole hiding. The selectors are more specific than narrow-tables' display
+       rule, so a hidden table stays hidden in a narrow window. A row that problems-only hides stays hidden by its own rule. */
+    html[${TWEAK_ATTR}~="service-filter"] :is(#header-row, #header-row tr)[${FILTERED_ATTR}] { display: none; }
     @media (max-width: 48rem) {
       html[${TWEAK_ATTR}~="status-pills"] :is(#header-row, #status-table) td > span:is(.green-text, .red-text, .yellow-text, .orange-text, .blue-text, .gray-text) {
         white-space: normal;
@@ -452,6 +460,35 @@
     }
     html[${ATTR}="dark"] #${PROBLEMS_ID} { color: var(--md-text); font-family: var(--md-font); }
     html[${ATTR}="dark"] #${PROBLEMS_ID} button { background: var(--md-raised); color: var(--md-text); border-color: var(--md-border); }
+    /* service-filter: a quiet line of ours under the banner (and the summary and problems bar): a search box and the count. It takes its text size from
+       the line, so it grows with wall mode; the box is as wide as 16 characters and never wider than the window. */
+    #${FILTER_ID} {
+      box-sizing: border-box;
+      margin: 8px auto;
+      padding: 0 12px;
+      color: #243142;
+      font: 13px/1.5 system-ui, sans-serif;
+      text-align: center;
+    }
+    #${FILTER_ID} input {
+      appearance: none;
+      box-sizing: border-box;
+      width: 16em;
+      max-width: 100%;
+      margin: 0;
+      padding: 2px 8px;
+      border: 1px solid #68788a;
+      border-radius: 5px;
+      background: #fff;
+      color: #243142;
+      font: inherit;
+    }
+    #${FILTER_ID} input:focus-visible { outline: 2px solid var(--md-focus, #356eb1); outline-offset: 2px; }
+    #${FILTER_ID} .mt-count { margin-left: 8px; color: #4b5867; white-space: nowrap; }
+    #${FILTER_ID} .mt-count[hidden] { display: none; }
+    html[${ATTR}="dark"] #${FILTER_ID} { color: var(--md-text); font-family: var(--md-font); }
+    html[${ATTR}="dark"] #${FILTER_ID} input { background: var(--md-raised); color: var(--md-text); border-color: var(--md-border); }
+    html[${ATTR}="dark"] #${FILTER_ID} .mt-count { color: var(--md-muted); }
     /* log-tail: the notice above Monit's form when the log has reached Monit's 1 MiB limit. */
     #${LOG_NOTICE_ID} {
       margin: 8px auto;
@@ -594,6 +631,7 @@
         state, pending: /pending/i.test(status.textContent) };
     });
   const notOk = service => service.state === 'failed' || service.state === 'changed';
+  const problemShown = service => service.state !== 'ok' || service.pending; // What problems-only leaves visible (see problemsOnly).
 
   // status-summary: on the overview only, one line after the banner with the count in each state, and the failing
   // or changed services as links of our own (same href as Monit's row link). Built with DOM methods only.
@@ -630,7 +668,7 @@
     const banner = document.querySelector('#header');
     const services = banner && document.querySelector('#header-row') ? classifyRows() : [];
     if (!services.length) return () => {};
-    const shown = service => service.state !== 'ok' || service.pending;
+    const shown = problemShown;
     const marked = services.filter(service => service.state === 'ok' && service.pending).map(service => service.row);
     marked.push(...new Set(services.filter(shown).map(service => service.row.closest('table'))));
     for (const el of marked) el.setAttribute(SHOW_ATTR, '');
@@ -645,6 +683,89 @@
     return () => {
       bar.remove();
       for (const el of marked) el.removeAttribute(SHOW_ATTR);
+    };
+  };
+
+  // service-filter: on the overview only, a search box after the problems bar (else the summary, else the banner) that hides every service
+  // whose name does not contain the typed text (any case, surrounding spaces ignored), and each table left with no visible service. The
+  // hiding is CSS keyed on FILTERED_ATTR, which is all this sets on Monit's rows and tables; nothing is removed or reordered. A row that
+  // problems-only hides stays hidden, and a table counts as empty when none of its rows would be visible with both features; the attributes
+  // are worked out again when the switches change. The text is kept in sessionStorage, with whether the box had focus and its caret, so the
+  // page's own reload does not lose them; storage that is blocked only means nothing survives the reload.
+  const serviceFilter = ({ loaded }) => {
+    const clearStored = () => { try { sessionStorage.removeItem(FILTER_KEY); } catch { /* No storage. */ } };
+    const banner = document.querySelector('#header');
+    const services = banner && document.querySelector('#header-row') ? classifyRows() : [];
+    if (!services.length) return clearStored;
+    const tables = [...new Set(services.map(service => service.row.closest('table')))];
+    const input = own('input', { type: 'search', placeholder: 'Filter services', autocomplete: 'off', spellcheck: false });
+    input.setAttribute('aria-label', 'Filter services');
+    const count = own('span', { className: 'mt-count', hidden: true });
+    count.setAttribute('role', 'status');
+    const box = own('div', { id: FILTER_ID }, input, count);
+    const mark = (el, on) => { if (on) el.setAttribute(FILTERED_ATTR, ''); else el.removeAttribute(FILTERED_ATTR); };
+    const apply = () => {
+      const text = input.value.trim().toLowerCase();
+      const visible = new Set(); // Tables with a visible row.
+      let matching = 0;
+      for (const service of services) {
+        const match = text === '' || service.name.toLowerCase().includes(text);
+        mark(service.row, !match);
+        if (match && (!settings['problems-only'] || problemShown(service))) {
+          matching++;
+          visible.add(service.row.closest('table'));
+        }
+      }
+      for (const table of tables) mark(table, text !== '' && !visible.has(table));
+      count.hidden = text === '';
+      count.textContent = matching + ' of ' + services.length;
+    };
+    const save = () => {
+      const focus = document.activeElement === input;
+      try {
+        if (input.value === '' && !focus) sessionStorage.removeItem(FILTER_KEY);
+        else sessionStorage.setItem(FILTER_KEY, JSON.stringify({ text: input.value, focus,
+          start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection }));
+      } catch { /* No storage: the filter works for this page view only. */ }
+    };
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(FILTER_KEY)); } catch { /* Missing, blocked or corrupt. */ }
+    if (!saved || typeof saved !== 'object' || typeof saved.text !== 'string') saved = null;
+    if (saved) input.value = saved.text;
+    input.addEventListener('input', () => { apply(); save(); });
+    for (const type of ['focus', 'blur', 'keyup', 'mouseup', 'select']) input.addEventListener(type, save);
+    // Escape belongs to the box while it has focus: the first clears the text, the next leaves the box. It is not passed on, so it
+    // closes nothing else, and the browser's own clearing of a search box is not left to run twice.
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (input.value !== '') {
+        input.value = '';
+        apply();
+        save();
+      } else input.blur();
+    });
+    window.addEventListener('pagehide', save);
+    // Placed after whatever of problems-only and status-summary is there; those two place themselves directly after the banner or the
+    // summary, so a later switch of either keeps the order.
+    (document.getElementById(PROBLEMS_ID) || document.getElementById(SUMMARY_ID) || banner).after(box);
+    apply();
+    // The problems-only switch changes which rows are visible, so the tables that are left empty change with it.
+    const watch = new MutationObserver(apply);
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: [TWEAK_ATTR] });
+    // Back after a reload: the focus and caret only when the page is loading, and only if nothing else has taken the focus.
+    if (saved && saved.focus === true && loaded && (!document.activeElement || document.activeElement === document.body)) {
+      input.focus({ preventScroll: true });
+      const [start, end] = [saved.start, saved.end].map(n => Number.isSafeInteger(n) ? n : input.value.length);
+      input.setSelectionRange(start, end, ['forward', 'backward', 'none'].includes(saved.direction) ? saved.direction : 'none');
+    }
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('pagehide', save);
+      box.remove();
+      for (const el of [...services.map(service => service.row), ...tables]) el.removeAttribute(FILTERED_ATTR);
+      clearStored();
     };
   };
 

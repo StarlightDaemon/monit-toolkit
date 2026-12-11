@@ -55,6 +55,16 @@ pages.set('/rc-ok', pages.get('/'));
 let permit = null; // The one guarded path whose next request is a visit.
 pages.set('/frame', '<iframe src="/sample-worker"></iframe>');
 pages.set('/storage', pages.get('/'));
+// service-filter: an overview of nine services in three tables; names chosen so that "wor" matches in two tables and not in the third (and "WORK" in another case).
+const filterRow = (name, status, extra = '<td class="right">-</td>') => '<tr><td><a href="' + name + '">' + name + '</a></td><td><span class="' + status + '-text">' + (status === 'green' ? 'OK' : status === 'red' ? 'Resource limit matched' : 'Initializing') + '</span></td>' + extra + '</tr>';
+const filterTable = (title, ...rows) => '<table id="header-row">\n      <tr><th class="left first">' + title + '</th><th class="left">Status</th><th class="right">CPU</th></tr>\n      ' + rows.join('\n      ') + '\n    </table>';
+pages.set('/filter', pages.get('/').replace(/<table id="header-row">[\s\S]*<\/table>(?=\s*<\/center>)/, [
+  filterTable('System', filterRow('fixture-node', 'green'), filterRow('file-store', 'green')),
+  filterTable('Process', filterRow('sample-worker', 'red'), filterRow('sample-idle', 'blue'), filterRow('worker-queue', 'green'), filterRow('nginx-front', 'green')),
+  filterTable('Program', filterRow('sample-check', 'green', '<td class="right">10 Dec 2026 08:00:00</td>'), filterRow('backup-job', 'green'), filterRow('WORK-report', 'green')),
+].join('\n    ')));
+assert.equal(pages.get('/filter').match(/<tr><td><a /g).length, 9);
+pages.set('/nosession', pages.get('/filter')); // sessionStorage throws on this one (localStorage works).
 // Tall action pages: many status rows push Monit's #buttons table below the bottom of the window.
 const tallRows = Array.from({ length: 60 }, (v, i) => '<tr><td>Row ' + (i + 1) + '</td><td>value ' + (i + 1) + '</td></tr>').join('');
 const growStatus = html => html.replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head + tallRows + end);
@@ -267,8 +277,8 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'relative-times'];
-const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'relative-times', 'service-filter'];
+const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'service-filter'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
 const defaultTweaks = tweaksOf(defaultIds);
@@ -561,7 +571,7 @@ const unhover = () => command('Input.dispatchMouseEvent', { type: 'mouseMoved', 
 // True when the page's #buttons forms are byte-for-byte what the fixture served.
 const buttonForms = fixture => evaluate('Array.from(document.querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n") === Array.from(new DOMParser().parseFromString(' +
   JSON.stringify(pages.get(fixture)) + ', "text/html").querySelectorAll("#buttons form"), f => f.outerHTML).join("\\n")');
-const timer = setTimeout(() => chrome.kill(), 200000);
+const timer = setTimeout(() => chrome.kill(), 400000);
 try {
   const { targetInfos } = await command('Target.getTargets');
   const targetId = targetInfos.find(t => t.type === 'page').targetId;
@@ -573,6 +583,8 @@ try {
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `
     if (location.pathname === '/storage')
       Object.defineProperty(window, 'localStorage', { get() { throw Error('storage blocked'); } });
+    if (location.pathname === '/nosession')
+      Object.defineProperty(window, 'sessionStorage', { get() { throw Error('session storage blocked'); } });
     // Seed only the previous key, once, on a dedicated origin.
     if (location.origin === ${JSON.stringify(legacyOrigin)} && localStorage.getItem('seeded') === null) {
       localStorage.setItem('seeded', '1');
@@ -770,7 +782,7 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'relative-times': true, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'relative-times': true, 'service-filter': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -2548,6 +2560,408 @@ try {
     }
     await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   }
+  // service-filter: a search box on the overview that hides the services whose names do not match.
+  {
+    const sel = '#monit-toolkit-filter';
+    const field = sel + ' input';
+    const heldKey = 'monit-toolkit.filter.v1';
+    const every = 'fixture-node|file-store|sample-worker|sample-idle|worker-queue|nginx-front|sample-check|backup-job|WORK-report';
+    const problemsOnlyRows = 'sample-worker|sample-idle';
+    const settled = async () => { await until('document.readyState === "complete"'); await delay(200); };
+    const rowsShown = () => evaluate('Array.from(document.querySelectorAll("#header-row tr")).filter(r => !r.querySelector("th") && r.checkVisibility()).map(r => r.cells[0].textContent.trim()).join("|")');
+    const tablesShown = () => evaluate('Array.from(document.querySelectorAll("table#header-row"), t => t.checkVisibility()).join()');
+    const countText = () => evaluate('(() => { const c = document.querySelector("#monit-toolkit-filter .mt-count"); return c && c.checkVisibility() ? c.textContent : null; })()');
+    const texts = () => evaluate('JSON.stringify([document.title, document.getElementById("monit-toolkit-summary")?.textContent ?? null, document.getElementById("monit-toolkit-problems")?.firstElementChild?.textContent ?? null])');
+    const marked = () => evaluate('document.querySelectorAll("[data-monit-toolkit-filtered]").length');
+    const typeIn = text => command('Input.insertText', { text });
+    const focusField = () => evaluate('document.querySelector(' + JSON.stringify(field) + ').focus()');
+    const setText = text => evaluate('(() => { const f = document.querySelector(' + JSON.stringify(field) + '); f.value = ' + JSON.stringify(text) + '; f.dispatchEvent(new Event("input", { bubbles: true })); })()');
+    const fieldState = () => evaluate('(() => { const f = document.querySelector(' + JSON.stringify(field) + '); return f ? { value: f.value, focused: document.activeElement === f, start: f.selectionStart, end: f.selectionEnd } : null; })()');
+    const held = () => evaluate('sessionStorage.getItem(' + JSON.stringify(heldKey) + ')');
+    const isOn = id => evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').split(" ").includes(' + JSON.stringify(id) + ')');
+    const layout = () => evaluate('Array.from(document.querySelector("#header").parentElement.children, e => e.id || e.tagName).filter(id => id !== "header-row").join()');
+    const reload = async (path = '/filter') => {
+      expectedDocuments.push(settingsOrigin + path);
+      await evaluate('window.fixtureReady = false');
+      await command('Runtime.evaluate', { expression: 'location.reload()' });
+      await until('window.fixtureReady');
+      await settled();
+    };
+    // Monit's rows and tables as served, apart from our attribute and anything of ours inside them; links, forms and the refresh tag as snapshotted.
+    const nativeSame = () => evaluate(`(() => {
+      const clean = tr => { const c = tr.cloneNode(true); c.querySelectorAll('[data-monit-toolkit]').forEach(e => e.remove()); c.removeAttribute('data-monit-toolkit-filtered'); return c.outerHTML; };
+      const bare = t => { const c = t.cloneNode(false); c.removeAttribute('data-monit-toolkit-filtered'); return c.outerHTML; };
+      const served = new DOMParser().parseFromString(${JSON.stringify(pages.get('/filter'))}, 'text/html');
+      const rows = doc => Array.from(doc.querySelectorAll('#header-row tr'), clean).join('\\n');
+      const tables = doc => Array.from(doc.querySelectorAll('table#header-row'), bare).join('\\n');
+      return rows(document) === rows(served) && tables(document) === tables(served) && window.nativeBefore === (${nativeSnapshot})();
+    })()`);
+    const basics = ['(1 not OK) Monit: fixture-node', '9 services: 7 OK, 1 failing, 1 initializing — sample-worker', null];
+
+    await command('Emulation.clearDeviceMetricsOverride');
+    await visit('/filter', settingsOrigin);
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + '); sessionStorage.clear()');
+    await visit('/filter', settingsOrigin);
+    await settled();
+    // Off by default: nothing of ours, every service as Monit drew it.
+    assert.equal(await evaluate(box('service-filter') + '.checked'), false, 'filter: off by default');
+    assert.equal((await earlyState()).tweaks.includes('service-filter'), false);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter, [data-monit-toolkit-filtered]")'), null);
+    assert.equal(await rowsShown(), every);
+    assert.equal(await tablesShown(), 'true,true,true');
+    const base = await texts();
+    assert.deepEqual(JSON.parse(base), basics, 'filter: tab title and summary of the fixture');
+
+    // On: one box after the summary line, labelled, no form, no count yet.
+    await setFeature('service-filter', true);
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-filter").length'), 1);
+    assert.equal(await layout(), 'header,monit-toolkit-summary,monit-toolkit-filter');
+    assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('#monit-toolkit-filter'), f = b.querySelector('input'), c = b.querySelector('.mt-count');
+      return { ours: b.hasAttribute('data-monit-toolkit'), type: f.type, label: f.getAttribute('aria-label'), placeholder: f.placeholder, form: f.form, inForm: b.closest('form'), n: b.querySelectorAll('input').length,
+        countHidden: !c.checkVisibility(), role: c.getAttribute('role'), countOurs: c.hasAttribute('data-monit-toolkit'), inputOurs: f.hasAttribute('data-monit-toolkit'), value: f.value }; })()`),
+      { ours: true, type: 'search', label: 'Filter services', placeholder: 'Filter services', form: null, inForm: null, n: 1, countHidden: true, role: 'status', countOurs: true, inputOurs: true, value: '' });
+    assert.equal(await rowsShown(), every);
+    assert.equal(await marked(), 0, 'filter: no text, nothing marked');
+    assert.equal((await storedSettings())['service-filter'], true);
+
+    // Typing: matching rows only, emptied tables hidden with their headers, the count of matches of all.
+    await focusField();
+    await typeIn('wor');
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue|WORK-report', 'filter: wor');
+    assert.equal(await tablesShown(), 'false,true,true');
+    assert.equal(await evaluate('Array.from(document.querySelectorAll("table#header-row"), t => t.querySelector("th").checkVisibility()).join()'), 'false,true,true', 'filter: header of an emptied table is hidden with it');
+    assert.equal(await countText(), '3 of 9');
+    assert.equal(await marked(), 7, 'filter: six rows and one table');
+    assert.equal(await texts(), base, 'filter: tab title, summary unchanged while filtering');
+    assert.equal(await nativeSame(), true, 'filter: Monit\'s markup unchanged apart from our attribute');
+    assert.equal(await evaluate('document.querySelectorAll("#header-row tr").length'), 12, 'filter: nothing removed');
+    assert.equal(await evaluate('Array.from(document.querySelectorAll("#header-row tr:not(:has(th)) td:first-child a"), a => a.textContent).join("|")'), every, 'filter: nothing reordered');
+    // Case and surrounding spaces do not matter; other queries.
+    for (const [text, rows, tables, count] of [['  WoR  ', 'sample-worker|worker-queue|WORK-report', 'false,true,true', '3 of 9'], ['WORKER', 'sample-worker|worker-queue', 'false,true,false', '2 of 9'],
+      ['ample-', 'sample-worker|sample-idle|sample-check', 'false,true,true', '3 of 9'], ['zzz', '', 'false,false,false', '0 of 9'], ['  ', every, 'true,true,true', null],
+      ['sample-worker', 'sample-worker', 'false,true,false', '1 of 9']]) {
+      await setText(text);
+      assert.equal(await rowsShown(), rows, 'filter: "' + text + '"');
+      assert.equal(await tablesShown(), tables, 'filter: tables for "' + text + '"');
+      assert.equal(await countText(), count, 'filter: count for "' + text + '"');
+      assert.equal(await texts(), base, 'filter: texts for "' + text + '"');
+    }
+    // Real typing: one character at a time shows the narrowing.
+    await setText('');
+    await focusField();
+    await typeIn('s');
+    assert.equal(await countText(), '4 of 9');
+    await typeIn('a');
+    assert.equal(await countText(), '3 of 9');
+    await typeIn('x');
+    assert.equal(await rowsShown(), '');
+    assert.equal(await countText(), '0 of 9');
+    await key('Backspace', 'Backspace', 8);
+    assert.equal(await countText(), '3 of 9');
+    // Clearing restores everything.
+    await setText('');
+    assert.equal(await rowsShown(), every);
+    assert.equal(await tablesShown(), 'true,true,true');
+    assert.equal(await marked(), 0);
+    assert.equal(await countText(), null);
+    assert.equal(await nativeSame(), true);
+
+    // Composes with problems-only.
+    await setFeature('problems-only', true);
+    assert.equal(await layout(), 'header,monit-toolkit-summary,monit-toolkit-problems,monit-toolkit-filter');
+    const withBar = JSON.parse(await texts());
+    assert.deepEqual(withBar, [basics[0], basics[1], 'Showing 2 of 9 services']);
+    assert.equal(await rowsShown(), problemsOnlyRows, 'problems only alone');
+    assert.equal(await tablesShown(), 'false,true,false');
+    await setText('wor');
+    assert.equal(await rowsShown(), 'sample-worker', 'both: only the row both would show');
+    assert.equal(await tablesShown(), 'false,true,false');
+    assert.equal(await countText(), '1 of 9');
+    assert.equal(await texts(), JSON.stringify(withBar), 'both: texts unchanged, the bar included');
+    await setText('queue'); // Matches an OK row that problems-only hides: it stays hidden.
+    assert.equal(await rowsShown(), '', 'a row problems-only hides is not shown by the filter');
+    assert.equal(await tablesShown(), 'false,false,false');
+    assert.equal(await countText(), '0 of 9');
+    await setText('idle');
+    assert.equal(await rowsShown(), 'sample-idle');
+    assert.equal(await tablesShown(), 'false,true,false');
+    await setText('queue');
+    await setFeature('problems-only', false); // The filter alone.
+    assert.equal(await rowsShown(), 'worker-queue', 'problems-only off: what the filter alone shows');
+    assert.equal(await tablesShown(), 'false,true,false');
+    assert.equal(await countText(), '1 of 9');
+    await setText('wor');
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue|WORK-report');
+    await setFeature('problems-only', true);
+    assert.equal(await rowsShown(), 'sample-worker');
+    await setFeature('service-filter', false); // Problems-only alone.
+    assert.equal(await rowsShown(), problemsOnlyRows, 'filter off: what problems-only alone shows');
+    assert.equal(await tablesShown(), 'false,true,false');
+    assert.equal(await marked(), 0);
+    assert.deepEqual(JSON.parse(await texts()), withBar);
+    await setFeature('service-filter', true);
+    assert.equal(await layout(), 'header,monit-toolkit-summary,monit-toolkit-problems,monit-toolkit-filter');
+    assert.equal(await fieldState().then(s => s.value), '', 'filter off and on: the text was dropped');
+    await setText('wor');
+    await setFeature('problems-only', false);
+    await setFeature('service-filter', false);
+    assert.equal(await rowsShown(), every);
+    assert.equal(await tablesShown(), 'true,true,true');
+    await setFeature('service-filter', true);
+
+    // Placement: after the problems bar, else the summary, else the banner, whichever feature is switched on later.
+    const expectOrder = (summary, bar) => ['header', summary && 'monit-toolkit-summary', bar && 'monit-toolkit-problems', 'monit-toolkit-filter'].filter(Boolean).join();
+    for (const filterFirst of [false, true]) for (const [summary, bar] of [[false, false], [true, false], [false, true], [true, true]]) {
+      for (const [id, on] of [['service-filter', false], ['status-summary', false], ['problems-only', false]]) await setFeature(id, on);
+      const steps = [['status-summary', summary], ['problems-only', bar]].filter(([, on]) => on);
+      if (filterFirst) await setFeature('service-filter', true);
+      for (const [id] of steps) await setFeature(id, true);
+      if (!filterFirst) await setFeature('service-filter', true);
+      assert.equal(await layout(), expectOrder(summary, bar), 'placement summary=' + summary + ' bar=' + bar + (filterFirst ? ' filter first' : ' filter last'));
+    }
+    await setFeature('problems-only', false);
+    await setFeature('status-summary', true);
+    assert.equal(await layout(), expectOrder(true, false));
+
+    // Keys in the box. Escape clears and keeps focus; again it leaves the box.
+    await setText('');
+    await focusField();
+    await typeIn('wor');
+    assert.deepEqual(await fieldState(), { value: 'wor', focused: true, start: 3, end: 3 });
+    await key('Escape', 'Escape', 27);
+    assert.deepEqual(await fieldState(), { value: '', focused: true, start: 0, end: 0 }, 'Escape clears and keeps focus');
+    assert.equal(await rowsShown(), every);
+    assert.equal(await countText(), null);
+    assert.equal(await isOn('service-filter'), true);
+    await key('Escape', 'Escape', 27);
+    assert.equal((await fieldState()).focused, false, 'a second Escape leaves the box');
+    assert.equal(await held(), null, 'nothing is kept for an empty, unfocused box');
+    // Enter does nothing: no form, no navigation, no request.
+    await focusField();
+    await typeIn('wor');
+    const before = requests.length;
+    await evaluate('window.stay = 1');
+    await key('Enter', 'Enter', 13);
+    await delay(300);
+    assert.equal(requests.length, before, 'Enter sends no request');
+    assert.equal(await evaluate('window.stay === 1 && location.pathname === "/filter" && location.search === "" && location.hash === ""'), true);
+    assert.deepEqual(await fieldState(), { value: 'wor', focused: true, start: 3, end: 3 });
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue|WORK-report');
+    assert.deepEqual(posts, [], 'no form was submitted');
+    // Escape with wall mode on: the box takes it, and wall mode stays.
+    await setFeature('wall-mode', true);
+    await focusField();
+    await key('Escape', 'Escape', 27);
+    assert.equal((await fieldState()).value, '');
+    assert.equal(await isOn('wall-mode'), true, 'wall mode survives the first Escape');
+    await key('Escape', 'Escape', 27);
+    assert.equal((await fieldState()).focused, false);
+    assert.equal(await isOn('wall-mode'), true, 'wall mode survives the second Escape');
+    assert.equal(await evaluate('getComputedStyle(document.querySelector("#nav")).display'), 'none');
+    await setFeature('wall-mode', false);
+    // With the panel open: Escape in the box clears and leaves the box, and does not close the panel; the next one does.
+    await click('#monit-toolkit-settings');
+    assert.equal(await panelOpen(), true);
+    await focusField();
+    await typeIn('wor');
+    await key('Escape', 'Escape', 27);
+    assert.equal((await fieldState()).value, '');
+    assert.equal(await panelOpen(), true, 'Escape that clears the box leaves the panel open');
+    await key('Escape', 'Escape', 27);
+    assert.equal((await fieldState()).focused, false);
+    assert.equal(await panelOpen(), true, 'Escape that leaves the box leaves the panel open');
+    await key('Escape', 'Escape', 27);
+    assert.equal(await panelClosed(), true, 'the next Escape closes the panel as before');
+    assert.equal(await isOn('service-filter'), true);
+
+    // Narrow window: no sideways scroll, tables stay hidden despite narrow-tables.
+    {
+      await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false });
+      await until('innerWidth === 375');
+      await setText('wor');
+      assert.equal(await tablesShown(), 'false,true,true', 'filter at 375px: emptied table stays hidden');
+      assert.equal(await rowsShown(), 'sample-worker|worker-queue|WORK-report');
+      assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= innerWidth'), true, 'filter at 375px: no sideways scroll');
+      assert.equal(await evaluate('(() => { const r = document.querySelector("#monit-toolkit-filter").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()'), true);
+      await command('Emulation.clearDeviceMetricsOverride');
+      await until('innerWidth !== 375');
+      await setText('');
+    }
+
+    // The box is quiet and readable in both themes, and grows in wall mode.
+    for (const dark of [true, false]) {
+      if ((await evaluate(box('theme') + '.checked')) !== dark) await evaluate(box('theme') + '.click()');
+      await setText('wor');
+      const look = await evaluate(`(() => { const f = document.querySelector('${field}'), c = document.querySelector('${sel} .mt-count'), d = document.querySelector('${sel}');
+        const fs = getComputedStyle(f), cs = getComputedStyle(c);
+        return { fColor: fs.color, fBg: fs.backgroundColor, cColor: cs.color, page: getComputedStyle(document.body).backgroundColor, size: fs.fontSize, line: getComputedStyle(d).fontSize, w: f.getBoundingClientRect().width }; })()`);
+      const label = dark ? 'filter dark' : 'filter light';
+      assert.ok(contrast(look.fColor, look.fBg) >= 4.5, label + ' text in the box ' + contrast(look.fColor, look.fBg));
+      assert.ok(contrast(look.cColor, look.page) >= 4.5, label + ' count ' + contrast(look.cColor, look.page));
+      assert.equal(look.size, look.line, label + ': the box takes its size from the line');
+      assert.equal(look.line, '13px');
+      await setFeature('wall-mode', true);
+      const big = await evaluate('[getComputedStyle(document.querySelector("' + field + '")).fontSize, getComputedStyle(document.querySelector("' + sel + ' .mt-count")).fontSize]');
+      assert.deepEqual(big, ['20px', '20px'], label + ' wall mode enlarges the box and the count');
+      assert.equal(await evaluate('(() => { const r = document.querySelector("' + sel + '").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()'), true);
+      await setFeature('wall-mode', false);
+    }
+    await setText('');
+    if ((await evaluate(box('theme') + '.checked')) !== true) await evaluate(box('theme') + '.click()');
+
+    // The reload (Monit's own is the same navigation): text, filtering, focus and caret come back.
+    await focusField();
+    await typeIn('work');
+    await key('ArrowLeft', 'ArrowLeft', 37);
+    await key('ArrowLeft', 'ArrowLeft', 37);
+    assert.deepEqual(await fieldState(), { value: 'work', focused: true, start: 2, end: 2 });
+    await reload();
+    assert.deepEqual(await fieldState(), { value: 'work', focused: true, start: 2, end: 2 }, 'reload: text, focus and caret restored');
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue|WORK-report', 'reload: filter applied again');
+    assert.equal(await tablesShown(), 'false,true,true');
+    assert.equal(await countText(), '3 of 9');
+    assert.equal(await texts(), base);
+    assert.equal(await nativeSame(), true);
+    await typeIn('X'); // Typing goes on where the caret was.
+    assert.equal((await fieldState()).value, 'woXrk');
+    await key('Escape', 'Escape', 27);
+    // A selection and the other way of reloading (a navigation to the same address).
+    await typeIn('worker');
+    await evaluate('document.querySelector("' + field + '").setSelectionRange(1, 4, "backward")');
+    await visit('/filter', settingsOrigin);
+    await settled();
+    assert.deepEqual(await fieldState(), { value: 'worker', focused: true, start: 1, end: 4 }, 'reload by navigation: selection restored');
+    assert.equal(await evaluate('document.querySelector("' + field + '").selectionDirection'), 'backward');
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue');
+    // The box was not focused when the page was left: the text and the filter come back, the focus does not.
+    await evaluate('document.querySelector("#monit-toolkit-settings").focus()');
+    assert.equal((await fieldState()).focused, false);
+    await reload();
+    assert.deepEqual([(await fieldState()).value, (await fieldState()).focused], ['worker', false], 'reload: text back, focus not stolen');
+    assert.equal(await evaluate('document.activeElement === document.body'), true, 'reload: nothing took the focus');
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue');
+    assert.equal(await countText(), '2 of 9');
+    // Never focused: filled in without the box ever having focus.
+    await evaluate('sessionStorage.clear()');
+    await visit('/filter', settingsOrigin);
+    await settled();
+    await setText('wor');
+    assert.equal((await fieldState()).focused, false);
+    await reload();
+    assert.equal((await fieldState()).value, 'wor');
+    assert.equal((await fieldState()).focused, false, 'reload: focus not taken when the box never had it');
+    assert.equal(await evaluate('document.activeElement === document.body'), true);
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue|WORK-report');
+    // Corrupt or odd records are ignored.
+    for (const bad of ['not json', '{"text":5}', 'null', '[]', '{"text":"wor","focus":true,"start":"x","end":-1,"direction":"sideways"}']) {
+      await visit('/sample-worker', settingsOrigin); // No box here, so nothing rewrites the record on the way out.
+      await evaluate('sessionStorage.setItem(' + JSON.stringify(heldKey) + ', ' + JSON.stringify(bad) + ')');
+      await visit('/filter', settingsOrigin);
+      await settled();
+      const state = await fieldState();
+      assert.equal(typeof state.value, 'string', 'odd record: ' + bad);
+      if (bad.startsWith('{"text":"wor"')) assert.equal(state.value, 'wor');
+      else assert.equal(state.value, '', 'odd record ignored: ' + bad);
+    }
+
+    // Blocked session storage: the filter works for this page view, nothing throws.
+    await evaluate('sessionStorage.clear()');
+    await visit('/nosession', settingsOrigin);
+    await settled();
+    assert.equal(await evaluate('(() => { try { sessionStorage; return "readable"; } catch { return "blocked"; } })()'), 'blocked');
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-filter").length'), 1);
+    await focusField();
+    await typeIn('wor');
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue|WORK-report', 'blocked storage: still filters');
+    assert.equal(await countText(), '3 of 9');
+    await key('Escape', 'Escape', 27);
+    assert.equal(await rowsShown(), every);
+    await typeIn('wor');
+    await reload('/nosession');
+    assert.equal((await fieldState()).value, '', 'blocked storage: nothing survives the reload');
+    assert.equal(await rowsShown(), every);
+    await setFeature('service-filter', false); // Cleanup with blocked storage.
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter")'), null);
+    await setFeature('service-filter', true);
+
+    // Other pages: no box, nothing marked, and the stored text is left alone there.
+    await visit('/filter', settingsOrigin);
+    await settled();
+    await setText('wor');
+    await focusField();
+    for (const path of ['/sample-worker', '/_runtime', '/_viewlog', '/_about', '/missing', '/bad', '/lookalike-nav', '/lookalike-buttons']) {
+      await visit(path, settingsOrigin);
+      await settled();
+      assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter, [data-monit-toolkit-filtered]")'), null, path + ': no box');
+    }
+    // Home: the text is back, filtered, and nothing steals the focus unless it was in the box.
+    await visit('/filter', settingsOrigin);
+    await settled();
+    assert.equal((await fieldState()).value, 'wor');
+    assert.equal(await rowsShown(), 'sample-worker|worker-queue|WORK-report');
+
+    // Off: the box, the attributes and the stored text are gone, it stays off after a reload, and a second injection does not bring it back.
+    await evaluate(source);
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-filter").length'), 1, 'one box after a second injection');
+    assert.equal(await marked(), 7);
+    assert.notEqual(await held(), null);
+    await setFeature('service-filter', false);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter")'), null);
+    assert.equal(await marked(), 0, 'switched off: no attribute left');
+    assert.equal(await held(), null, 'switched off: stored text deleted');
+    assert.equal(await rowsShown(), every);
+    assert.equal(await tablesShown(), 'true,true,true');
+    assert.equal(await nativeSame(), true);
+    assert.equal((await storedSettings())['service-filter'], false);
+    await reload();
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter")'), null, 'off after reload');
+    assert.equal((await earlyState()).tweaks.includes('service-filter'), false);
+    assert.equal(await held(), null);
+    assert.equal(await rowsShown(), every);
+    // Switched off on another page: the stored text goes too.
+    await setFeature('service-filter', true);
+    await focusField();
+    await typeIn('wor');
+    assert.notEqual(await held(), null);
+    await visit('/sample-worker', settingsOrigin);
+    await settled();
+    assert.notEqual(await held(), null);
+    await setFeature('service-filter', false);
+    assert.equal(await held(), null, 'switched off on a service page: stored text deleted');
+    // Reset: box, attributes and text gone; the feature off.
+    await visit('/filter', settingsOrigin);
+    await settled();
+    await setFeature('service-filter', true);
+    await focusField();
+    await typeIn('wor');
+    assert.equal(await marked(), 7);
+    await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
+    assert.equal(await evaluate(box('service-filter') + '.checked'), false);
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter")'), null);
+    assert.equal(await marked(), 0);
+    assert.equal(await held(), null);
+    assert.equal(await stored(settingsKey), null);
+    assert.equal(await rowsShown(), every);
+    await reload();
+    assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter")'), null);
+
+    // Not Monit: no box and nothing of ours at all. A smaller overview (one table) has its box.
+    await setFeature('service-filter', true);
+    for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error']) {
+      await visit(path, settingsOrigin);
+      await settled();
+      assert.equal(await evaluate('document.querySelector("#monit-toolkit-filter")'), null, path);
+      assert.equal(await bare(), true, path);
+    }
+    await visit('/one', settingsOrigin);
+    await settled();
+    assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-filter").length'), 1, '/one: a one-table overview has a box');
+    await setText('zzz');
+    assert.equal(await tablesShown(), 'false');
+    assert.equal(await countText(), '0 of 1');
+    await visit('/filter', settingsOrigin);
+    await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + '); sessionStorage.clear()');
+  }
   // Known origin: HTML pages that are not Monit get the early theme, then lose all of it.
   for (const path of ['/_ping', '/lookalike-nav', '/lookalike-about', '/other/_about', '/lookalike-error', '/lookalike-buttons']) {
     await visit(path);
@@ -2578,7 +2992,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset), plus relative times (on by default; on the controlled clock and zone: both date forms at 30 s, 3 min, 59 min, 2 h, 47 h, 48 h and 3 days read just now, N min ago, N h ago and N days ago; 60 s ahead reads just now, 100 s and 5 min ahead get nothing; an impossible date, a wrong weekday, a wrong month name, an uptime, a date with other text, a link or a second line, hour 24, second 60, a one-digit hour and a year out of range get nothing; every date cell keeps Monit\'s own text node, its markup and its text, with one span of ours added after it carrying the original text as its title; none in other tables, About, error or lookalike pages; muted, regular weight, one line, readable in dark and light, scaled in wall mode; tab title, summary and problems bar unaffected; off at once, after a reload, back on, Reset, a second injection; a New York clock reads the same text as local time and agrees with Berlin when the clock is moved on by six hours; ages are not updated by a timer).');
+  console.log('Passed service filter (off by default; on the overview only, one labelled search box after the problems bar, else the summary, else the banner, in whichever order the features are switched on; typing hides the rows whose names do not contain the text, ignoring case and surrounding spaces, with emptied tables and their headers, and shows the count; clearing restores everything; composes with problems only both ways and in both switch-off orders, a row problems only hides stays hidden; tab title, summary and problems bar unchanged; text, filtering, focus and caret come back after a reload and focus is not taken when the box had none; blocked session storage does not throw; Escape clears then leaves the box without closing the settings panel or leaving wall mode; Enter sends nothing; no box on other pages; off, Reset and a second injection; Monit\'s markup as served; quiet in both themes, at 375px and in wall mode), plus seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset), plus jump to actions (on by default; on tall service and Runtime pages exactly one link of ours directly before the first status table, or before the buttons or their block when there is none; none when the buttons are in view, absent, read-only or without a form, or on the overview, log, About, error and lookalike pages; a click or Enter scrolls the buttons into view, instantly with reduced motion, without changing the address, firing hashchange or moving focus into the buttons; readable in both themes; Monit\'s forms unchanged; off at once, after reload, back on, reset, one link after a second injection), plus narrow-window tables (on by default; at 375px in dark and light a wide overview or service table scrolls inside its own box with every cell reachable and columns aligned, while the page, #main, top bar and banner stay inside the window; tables that fit keep their size and position cell by cell, also with content width, column alignment, pills, compact rows and the summary switched; problems-only still hides its tables and rows; the light button row wraps; the jump link works on a tall wide page; at 1000px every table is a table of the same size; off at once, after reload, back on, reset), plus the sticky top bar (off by default; on tall overview, service and log pages and a service page with a transparent native bar, in dark and light, the document size, footer, bar and every content block are unchanged at scroll 0 and #main has Monit\'s own overflow and display when off; after scrolling the bar is at the top, opaque, on top with content under it and below the gear and panel; scroll targets and a Tab-focused link land below the bar, also at 375px; the jump link leaves the buttons below the bar; short pages keep the footer at the bottom; wide pages scroll sideways until every cell is reached; panel switch, early rule, reset), plus wall display mode (off by default; on the overview in dark and light the top bar and footer are not displayed and tables, summary and problems bar are at least 1.25 times as large, the banner stays, the gear and panel work and the panel\'s Dark mode box switches the theme; Escape with the panel closed leaves it (stored, unchecked, bars back, listener and notice removed), Escape with the panel open or in a field does not; the notice shows for about four seconds only when switched on from the panel and never after a reload; early attribute and bars hidden before the ready phase; service, runtime, log, About and error pages keep their bars and Escape does not switch it off there; tab title, summary and problems-only unchanged; works with sticky-bar, compact-rows, problems-only, content-width and narrow-tables; reset), plus the refresh countdown (off by default; on a controlled clock and time zone (Date and performance.now start at 14:03:12.500 Europe/Berlin and are moved on by a test skew): switched on mid-page it shows the true remaining time, then falls, reaches `next: now` and never goes below; the load time is the one the navigation recorded; one timer while it runs and none after switching off, Reset or a reload with it off; an unquoted upper-case tag, mixed case, `60; url=/` and spaces work, an interval of 10 s counts down and 9 s or 5 s shows only the time, `abc`, `-5`, `0`, empty, `1.5`, `60abc`, `url=/` and a huge number show nothing and throw nothing; none on About, error and lookalike pages; the refresh tag and all native markup as served; not a live region, titled, hidden in print; bottom-left, level with and clear of the gear at 375px, the normal window and 1400px, no more over a footer link than the gear is, readable dimmed in dark and light, still shown in wall mode; panel switch, reload and Reset), plus relative times (on by default; on the controlled clock and zone: both date forms at 30 s, 3 min, 59 min, 2 h, 47 h, 48 h and 3 days read just now, N min ago, N h ago and N days ago; 60 s ahead reads just now, 100 s and 5 min ahead get nothing; an impossible date, a wrong weekday, a wrong month name, an uptime, a date with other text, a link or a second line, hour 24, second 60, a one-digit hour and a year out of range get nothing; every date cell keeps Monit\'s own text node, its markup and its text, with one span of ours added after it carrying the original text as its title; none in other tables, About, error or lookalike pages; muted, regular weight, one line, readable in dark and light, scaled in wall mode; tab title, summary and problems bar unaffected; off at once, after a reload, back on, Reset, a second injection; a New York clock reads the same text as local time and agrees with Berlin when the clock is moved on by six hours; ages are not updated by a timer).');
 } finally {
   clearTimeout(timer);
   chrome.kill();
