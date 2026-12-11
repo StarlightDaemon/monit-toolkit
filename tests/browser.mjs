@@ -1224,16 +1224,23 @@ try {
     assert.deepEqual([...seen.classes].sort(), [...classes].sort(), path + ' colour classes present');
     assert.ok(seen.lowest >= 4.5, path + ' lowest contrast ' + seen.lowest);
     if (both) assert.deepEqual([...seen.cells].sort(), ['rgb(237, 245, 255)', 'rgb(255, 255, 255)'], path + ' measured over a plain and a striped cell');
-    // Metric values (colour classes on a cell itself) are Monit's own whatever the switches say.
+    // Metric values (colour classes on a cell itself) are Monit's own, except the gray one (0.3.31): Monit's #999 is 2.8:1 on white, so with pills-light on
+    // a td.gray-text is #808080 (3.9:1 on white; the stripe is lighter than white only by a few percent and the bench measures it). Red stays Monit's own.
     const metrics = await metricColours();
-    for (const m of metrics) if (m.cls) assert.equal(m.color, m.cls.includes('red-text') ? nativeLight.red : nativeLight.gray, path + ' metric ' + m.cls + ' keeps Monit\'s colour');
+    const darkGray = 'rgb(128, 128, 128)';
+    for (const m of metrics) if (m.cls) assert.equal(m.color, m.cls.includes('red-text') ? nativeLight.red : darkGray, path + ' metric ' + m.cls + ' colour');
     if (path === '/') assert.equal(metrics.length, 1, path + ' one metric value');
     if (path === '/pills-all') {
       // Off: Monit's own colours, pill styling intact. Status pills off: Monit's own colours, no pill. Both back on: readable.
       await setFeature('pills-light', false);
       await pillReport('light ' + path + ' pills-light off', nativeLight);
-      assert.deepEqual(await metricColours(), metrics, 'metric values do not change with pills-light');
+      // Switched off: Monit's own colours, gray cell included.
+      assert.deepEqual(await metricColours(), metrics.map(m => ({ ...m, color: m.cls && m.cls.includes('red-text') ? nativeLight.red : nativeLight.gray })), 'metric values are Monit\'s own with pills-light off');
+      await setFeature('status-pills', false); // The gray cell does not depend on Status pills.
+      assert.deepEqual(await metricColours(), metrics.map(m => ({ ...m, color: m.cls && m.cls.includes('red-text') ? nativeLight.red : nativeLight.gray })), 'still Monit\'s own');
       await setFeature('pills-light', true);
+      assert.deepEqual(await metricColours(), metrics, 'gray cell darkened with pills-light on, even with Status pills off');
+      await setFeature('status-pills', true);
       await setFeature('status-pills', false);
       const plain = await pillLook();
       assert.ok(plain.length >= 12 && plain.every(sp => sp.color === nativeLight[sp.cls.replace('-text', '')] && sp.display === 'inline'), 'Status pills off: Monit\'s own colours, no pills');

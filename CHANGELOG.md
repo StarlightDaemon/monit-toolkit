@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.31] — 2026-12-11
+
+- **The gray dash in light mode is darker.** Found by the real-Monit bench: on a program page (`/ok-program`) Monit writes an empty value as a `td.gray-text` holding `-`, in its own `#999`, which is 2.8:1 against white, under the 3:1 the bench asks for. The owner asked for it to be darkened, just enough. Now `#808080` (about 3.9:1 on white) in light mode, with **Readable pills in light mode** on (`pills-light`, on by default); it is a rule for the cell itself (`#main td.gray-text`), so status spans are untouched and it works whether or not **Status pills** is on. Dark mode, and light mode with that switch off, keep Monit's own colour.
+- **Tests:** the pills-light block's metric-value checks no longer say every colour class on a cell is Monit's own: with the switch on, a gray cell is `rgb(128, 128, 128)` in light mode and a red cell is still `rgb(255, 0, 0)`; with the switch off (and with Status pills off as well) both are Monit's own; the gray cell is the same with Status pills off. The README row for `pills-light` says so. The bench (`testing/real-monit/`) is the check that the dash passes its 3:1.
+
 ## [0.3.30] — 2026-12-11
 
 - **A page that is not Monit's is left alone at an address the script already knows.** Found by the real-Monit bench (`testing/real-monit/`, run against 0.3.25 and still present in 0.3.29): on real Monit's `/_ping` (the body is just `pong`, served as `text/html`) at a known address the page kept `data-monit-toolkit-theme`, `data-monit-toolkit-tweaks` and the `#monit-toolkit-style` element after the load. Cause: at document start `<html>` does not exist yet, so the early theme waits for it with a `MutationObserver`; on a page this small that observer's callback ran after the ready phase, which had already recognised the page as not Monit's and undone everything, so the late callback installed it all again. Fix: `uninstall()` sets a flag (`rejected`), and the early observer installs only while it is not set. Nothing changes on a Monit page (the ready phase installs as before) or on a not-Monit page whose early install ran first (the ready phase still undoes it).

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.30
+// @version      0.3.31
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.30';
+  const VERSION = '0.3.31';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -243,6 +243,9 @@
     html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.yellow-text { color: var(--mt-pill-yellow); }
     html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.blue-text { color: var(--mt-pill-blue); }
     html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.gray-text { color: var(--mt-pill-gray); }
+    /* pills-light, gray cells: Monit's empty-value dash (a td.gray-text on a program page) is #999 on white, 2.8:1. A little
+       darker passes 3:1 and still reads as gray. Light theme only; the cell itself, not the status spans above. */
+    html[${ATTR}="light"][${TWEAK_ATTR}~="pills-light"] #main td.gray-text { color: #808080; }
     /* content-width: cap the data tables and centre them. The top bar, banner, footer and log are not capped. */
     html[${TWEAK_ATTR}~="content-width"] :is(#header-row, #status-table) {
       max-width: var(--mt-content-width);
