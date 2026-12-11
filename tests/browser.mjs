@@ -28,6 +28,13 @@ pages.set('/plain', pages.get('/'));
 pages.set('/xml', '<sample/>');
 pages.set('/frame', '<iframe src="/sample-worker"></iframe>');
 pages.set('/storage', pages.get('/'));
+// Pill pages carrying all six colour classes in a plain row and a striped row (the stock fixtures lack some classes).
+const sixSpans = ['green', 'red', 'yellow', 'orange', 'blue', 'gray'].map(n => '<span class="' + n + '-text">' + n + '</span>').join(' ');
+pages.set('/pills-all', pages.get('/').replace(/(<table id="header-row">[\s\S]*?)(<\/table>)/, (all, head, end) => head +
+  '<tr><td><a href="pill-plain">pill-plain</a></td><td>' + sixSpans + '</td><td class="right">-</td></tr>' +
+  '<tr class="stripe"><td><a href="pill-stripe">pill-stripe</a></td><td>' + sixSpans + '</td><td class="right">-</td></tr>' + end));
+pages.set('/svc-pills', pages.get('/sample-worker').replace(/(<table id="status-table">[\s\S]*?)(<\/table>)/, (all, head, end) => head +
+  '<tr><td>Plain pills</td><td>' + sixSpans + '</td></tr><tr class="stripe"><td>Striped pills</td><td>' + sixSpans + '</td></tr>' + end));
 // Status variants. The overview fixture has System OK, Process one red and one blue, Program OK.
 const redSpan = '<span class="red-text">Resource limit matched</span>';
 const blueSpan = '<span class="blue-text">Initializing</span>';
@@ -201,7 +208,7 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light'];
 const offByDefault = ['compact-rows', 'problems-only'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
@@ -259,6 +266,8 @@ const statusColours = {
   dark: { green: 'rgb(119, 223, 155)', red: 'rgb(255, 148, 148)', yellow: 'rgb(244, 214, 117)', orange: 'rgb(255, 183, 126)', blue: 'rgb(145, 197, 255)', gray: 'rgb(174, 186, 201)' },
   light: { green: 'rgb(0, 255, 0)', red: 'rgb(255, 0, 0)', yellow: 'rgb(255, 255, 0)', orange: 'rgb(255, 136, 0)', blue: 'rgb(0, 0, 255)', gray: 'rgb(153, 153, 153)' },
 };
+// With pills-light on (the default), light-mode status text is these darker colours; statusColours.light is Monit's own.
+const readableLight = { green: 'rgb(7, 92, 32)', red: 'rgb(168, 0, 20)', yellow: 'rgb(102, 84, 0)', orange: 'rgb(147, 55, 0)', blue: 'rgb(23, 51, 196)', gray: 'rgb(80, 80, 80)' };
 const alphaOf = colour => {
   const m = colour.match(/\/\s*([\d.]+)\)$/) || colour.match(/^rgba\(.*,\s*([\d.]+)\)$/);
   return m ? Number(m[1]) : 1;
@@ -272,12 +281,13 @@ async function setFeature(id, on) {
 }
 // spanCount: how many status spans the fixture page has; valueCount: how many plain colour-class values.
 async function pillChecks(label, theme, spanCount, valueCount) {
-  const colours = statusColours[theme];
+  const colours = statusColours[theme]; // Monit's own colours for this theme: what the spans show with the pills off.
+  const shown = theme === 'light' ? readableLight : colours; // What they show with the pills on (pills-light is on by default).
   const on = await look(statusSpans);
   assert.equal(on.length, spanCount, label + ' status spans');
   for (const span of on) {
     const name = span.cls.replace('-text', '');
-    assert.equal(span.color, colours[name], label + ' ' + span.text + ' keeps its text colour');
+    assert.equal(span.color, shown[name], label + ' ' + span.text + ' keeps its text colour');
     assert.equal(span.display, 'inline-block', label + ' ' + span.text);
     assert.notEqual(span.radius, '0px', label + ' ' + span.text + ' rounded');
     assert.ok(alphaOf(span.bg) > 0, label + ' ' + span.text + ' has a fill: ' + span.bg);
@@ -301,7 +311,7 @@ async function pillChecks(label, theme, spanCount, valueCount) {
   const probed = await look('#mt-probe td > span');
   assert.equal(probed.length, 6, label);
   for (const span of probed) {
-    assert.equal(span.color, colours[span.cls.replace('-text', '')], label + ' probe ' + span.cls);
+    assert.equal(span.color, shown[span.cls.replace('-text', '')], label + ' probe ' + span.cls);
     assert.equal(span.display + (span.radius !== '0px') + (alphaOf(span.bg) > 0), 'inline-blocktruetrue', label + ' probe ' + span.cls);
   }
   await evaluate('document.querySelector("#mt-probe").remove()');
@@ -310,7 +320,7 @@ async function pillChecks(label, theme, spanCount, valueCount) {
   const off = await look(statusSpans);
   assert.equal(off.length, spanCount, label);
   off.forEach((span, i) => {
-    assert.equal(span.color, on[i].color, label + ' colour with the feature off');
+    assert.equal(span.color, colours[span.cls.replace('-text', '')], label + ' colour with the feature off is Monit\'s own');
     assert.equal(span.radius, '0px', label + ' ' + span.text + ' pill gone');
     assert.equal(alphaOf(span.bg), 0, label + ' ' + span.text + ' fill gone');
     assert.equal(span.display, 'inline', label + ' ' + span.text);
@@ -477,8 +487,12 @@ async function pressSubmit(label, selector, { ask, answer = false, sent, to }) {
 const bodyFor = action => 'securitytoken=fixture-only&action=' + action;
 // Colour maths for contrast checks. channels() reads "rgb(r, g, b)" or "rgba(r, g, b, a)".
 const channels = colour => colour.match(/[\d.]+/g).slice(0, 3).map(Number);
-const luminance = colour => { const [r, g, b] = channels(colour).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
-const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+const lum = rgb => { const [r, g, b] = rgb.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+const contrastOf = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); }; // Channel arrays.
+const contrast = (a, b) => contrastOf(channels(a), channels(b)); // Colour strings.
+// [r, g, b, alpha] of a computed colour: rgb(), rgba() or color(srgb r g b / a).
+const rgba4 = colour => { const n = colour.match(/-?\d*\.?\d+(?:e-?\d+)?/g).map(Number); return colour.startsWith('color(') ? [n[0] * 255, n[1] * 255, n[2] * 255, n.length > 3 ? n[3] : 1] : [n[0], n[1], n[2], n.length > 3 ? n[3] : 1]; };
+const hueOf = ([r, g, b]) => { const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b); if (!d) return null; const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; };
 async function hover(selector) {
   const point = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'center' });
     const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -672,13 +686,13 @@ try {
   assert.deepEqual(await earlyState(), applied('dark'));
   assert.equal(await evaluate(pressed), 'true'); // New key wins over the previous one.
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
   assert.equal(await panelClosed(), true);
-  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), 'checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse,checkboxtrue,checkboxtrue,checkboxtrue,checkboxtrue,checkboxfalse,checkboxtrue'); // Compact rows and Problems only are off by default.
-  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), 12);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), ['theme', ...featureIds].map(id => 'checkbox' + !offByDefault.includes(id)).join()); // The Dark mode box, then the features in order; compact rows and Problems only are off by default.
+  assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), featureIds.length + 1); // Dark mode and every feature.
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("compact-rows")'), false); // Not in the defaults.
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel button").type + document.querySelector("#monit-toolkit-panel button").textContent'), 'buttonReset to defaults');
   assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel form, #monit-toolkit-panel a, #monit-toolkit-panel textarea").length'), 0);
@@ -742,8 +756,9 @@ try {
   await evaluate(box('log-tail') + '.click()');
   await evaluate(box('confirm-actions') + '.click()');
   await evaluate(box('row-highlight') + '.click()');
+  await evaluate(box('pills-light') + '.click()');
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
-  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false, 'confirm-actions': false, 'row-highlight': false }));
+  assert.deepEqual(await storedSettings(), mapOf(false, false, false, false, false, { 'tab-status': false, 'status-summary': false, 'log-tail': false, 'confirm-actions': false, 'row-highlight': false, 'pills-light': false }));
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), { theme: 'dark', tweaks: null, style: true });
   assert.equal(await evaluate('document.documentElement.hasAttribute(' + JSON.stringify(tweakAttr) + ')'), false);
@@ -777,9 +792,9 @@ try {
   await evaluate(opener + '.click()');
   await evaluate(box('compact-rows') + '.click()'); // Switched on (the defaults are still off here), so Reset has something to turn off.
   await evaluate(box('problems-only') + '.click()');
-  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows problems-only'); // Row highlight is still off from the step above.
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'compact-rows problems-only'); // Row highlight and Readable pills are still off from the step above.
   await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
-  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked && ' + box('confirm-actions') + '.checked && ' + box('row-highlight') + '.checked'), true);
+  assert.equal(await evaluate(box('hide-promo') + '.checked && ' + box('align-columns') + '.checked && ' + box('status-pills') + '.checked && ' + box('content-width') + '.checked && ' + box('tab-status') + '.checked && ' + box('status-summary') + '.checked && ' + box('log-tail') + '.checked && ' + box('confirm-actions') + '.checked && ' + box('row-highlight') + '.checked && ' + box('pills-light') + '.checked'), true);
   assert.equal(await evaluate(box('compact-rows') + '.checked'), false); // Reset turns the off-by-default features back off.
   assert.equal(await evaluate(box('problems-only') + '.checked'), false);
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-problems")'), null);
@@ -907,7 +922,7 @@ try {
   assert.equal(await stored(settingsKey), null);
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks);
   assert.equal((await rowStates('sample-worker')).pointer.every(c => c === darkTint), true, 'tint is back after Reset');
-  // The panel, now with twelve checkboxes (Dark mode and eleven features), fits an 800x600 window or scrolls inside itself.
+  // The panel, with a checkbox for Dark mode and one per feature, fits an 800x600 window or scrolls inside itself.
   await command('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
   await until('innerWidth === 800 && innerHeight === 600');
   if (!(await panelOpen())) await evaluate(opener + '.click()');
@@ -921,10 +936,99 @@ try {
   })()`);
   assert.equal(fits.within, true, 'the panel lies inside an 800x600 window: ' + JSON.stringify(fits));
   assert.ok(!fits.scrolls || fits.overflow === 'auto', 'the panel scrolls inside itself when it is taller than the window');
-  assert.equal(fits.count, 13, 'twelve checkboxes and the Reset button');
+  assert.equal(fits.count, featureIds.length + 2, 'Dark mode, every feature and the Reset button');
   assert.deepEqual(fits.reached, fits.reached.map(() => true), 'every checkbox and the Reset button can be scrolled into view inside the panel');
   await command('Emulation.clearDeviceMetricsOverride');
   await until('innerWidth !== 800');
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
+  // Readable pills in light mode (same origin, empty settings). Only with the theme light, Status pills on and this switch on.
+  const pillLook = () => evaluate(`(() => Array.from(document.querySelectorAll(${JSON.stringify(statusSpans)}), el => {
+    const s = getComputedStyle(el), chain = [];
+    for (let e = el.parentElement; e; e = e.parentElement) chain.push(getComputedStyle(e).backgroundColor);
+    return { cls: el.className, color: s.color, bg: s.backgroundColor, border: s.borderTopColor, display: s.display, chain };
+  }))()`);
+  // Reads every status span: its text colour is `expected[name]`; the fill and border derive from that colour; the text is at least
+  // 4.5:1 against the fill blended over the cell's own background. Returns what it saw.
+  async function pillReport(label, expected) {
+    const seen = { classes: new Set(), cells: new Set(), lowest: Infinity, count: 0 };
+    for (const span of await pillLook()) {
+      const name = span.cls.replace('-text', '');
+      assert.equal(span.color, expected[name], label + ' ' + name + ' text colour');
+      const text = channels(span.color), fill = rgba4(span.bg), border = rgba4(span.border);
+      assert.ok(Math.abs(fill[3] - .14) < .01 && fill.slice(0, 3).every((v, i) => Math.abs(v - text[i]) <= 1.5), label + ' ' + name + ' fill derives from the text: ' + span.bg);
+      assert.ok(Math.abs(border[3] - .45) < .01 && border.slice(0, 3).every((v, i) => Math.abs(v - text[i]) <= 1.5), label + ' ' + name + ' border derives from the text: ' + span.border);
+      const cell = span.chain.find(c => alphaOf(c) > 0) ?? 'rgb(255, 255, 255)';
+      const under = channels(cell);
+      const effective = under.map((v, i) => fill[3] * fill[i] + (1 - fill[3]) * v);
+      seen.lowest = Math.min(seen.lowest, contrastOf(text, effective));
+      seen.classes.add(name);
+      seen.cells.add(cell);
+      seen.count++;
+    }
+    return seen;
+  }
+  const nativeLight = statusColours.light; // Monit's own light colours.
+  const metricColours = () => look(plainValues);
+  await visit('/', settingsOrigin);
+  assert.equal(await evaluate(box('pills-light') + '.checked'), true, 'readable pills are on by default');
+  assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), defaultTweaks);
+  // The six colours are variables, and each keeps its meaning: green green, blue blue, gray gray, and red, orange and yellow
+  // are warm and at least 15 degrees apart.
+  const hue = Object.fromEntries(Object.entries(readableLight).map(([k, v]) => [k, hueOf(channels(v))]));
+  assert.ok(hue.green > 100 && hue.green < 170 && hue.blue > 200 && hue.blue < 260 && hue.gray === null, 'green, blue and gray keep their hues: ' + JSON.stringify(hue));
+  assert.ok(hue.red >= 340 || hue.red <= 10, 'red is red: ' + hue.red);
+  assert.ok(hue.orange > 10 && hue.orange < 40 && hue.yellow > 40 && hue.yellow < 65, 'orange and yellow are warm: ' + JSON.stringify(hue));
+  assert.ok(Math.min(Math.abs(hue.orange - (hue.red < 100 ? hue.red : hue.red - 360)), Math.abs(hue.yellow - hue.orange)) >= 15, 'red, orange and yellow are distinguishable: ' + JSON.stringify(hue));
+  assert.equal(await evaluate('["green", "red", "orange", "yellow", "blue", "gray"].map(n => getComputedStyle(document.documentElement).getPropertyValue("--mt-pill-" + n).trim()).join()'), '#075c20,#a80014,#933700,#665400,#1733c4,#505050');
+  await evaluate(box('theme') + '.click()'); // Light.
+  for (const [path, classes, both] of [['/', ['green', 'red', 'blue'], false], ['/sample-worker', ['orange', 'red'], false], ['/pills-all', Object.keys(readableLight), true], ['/svc-pills', Object.keys(readableLight), true]]) {
+    await visit(path, settingsOrigin);
+    assert.equal(await evaluate('document.documentElement.getAttribute("data-monit-toolkit-theme")'), 'light', path);
+    const seen = await pillReport('light ' + path, readableLight);
+    assert.deepEqual([...seen.classes].sort(), [...classes].sort(), path + ' colour classes present');
+    assert.ok(seen.lowest >= 4.5, path + ' lowest contrast ' + seen.lowest);
+    if (both) assert.deepEqual([...seen.cells].sort(), ['rgb(237, 245, 255)', 'rgb(255, 255, 255)'], path + ' measured over a plain and a striped cell');
+    // Metric values (colour classes on a cell itself) are Monit's own whatever the switches say.
+    const metrics = await metricColours();
+    for (const m of metrics) if (m.cls) assert.equal(m.color, m.cls.includes('red-text') ? nativeLight.red : nativeLight.gray, path + ' metric ' + m.cls + ' keeps Monit\'s colour');
+    if (path === '/') assert.equal(metrics.length, 1, path + ' one metric value');
+    if (path === '/pills-all') {
+      // Off: Monit's own colours, pill styling intact. Status pills off: Monit's own colours, no pill. Both back on: readable.
+      await setFeature('pills-light', false);
+      await pillReport('light ' + path + ' pills-light off', nativeLight);
+      assert.deepEqual(await metricColours(), metrics, 'metric values do not change with pills-light');
+      await setFeature('pills-light', true);
+      await setFeature('status-pills', false);
+      const plain = await pillLook();
+      assert.ok(plain.length >= 12 && plain.every(sp => sp.color === nativeLight[sp.cls.replace('-text', '')] && sp.display === 'inline'), 'Status pills off: Monit\'s own colours, no pills');
+      await setFeature('pills-light', false);
+      await setFeature('pills-light', true);
+      assert.ok((await pillLook()).every(sp => sp.color === nativeLight[sp.cls.replace('-text', '')]), 'pills-light does nothing without Status pills');
+      await setFeature('status-pills', true);
+      await pillReport('light ' + path + ' back on', readableLight);
+      // Dark mode: the colours are 0.3.14's, with this switch on or off.
+      await evaluate(box('theme') + '.click()');
+      await pillReport('dark ' + path, statusColours.dark);
+      await setFeature('pills-light', false);
+      await pillReport('dark ' + path + ' switch off', statusColours.dark);
+      await setFeature('pills-light', true);
+      await evaluate(box('theme') + '.click()');
+    }
+  }
+  // Panel switch, persistence and Reset. Off before the first paint on reload.
+  await visit('/pills-all', settingsOrigin);
+  await setFeature('pills-light', false);
+  assert.equal((await storedSettings())['pills-light'], false);
+  await visit('/pills-all', settingsOrigin);
+  assert.equal((await earlyState()).tweaks.includes('pills-light'), false, 'no pills-light attribute before the first paint');
+  assert.equal(await evaluate(box('pills-light') + '.checked'), false);
+  await pillReport('light after reload, switched off', nativeLight);
+  await evaluate('document.querySelector("#monit-toolkit-panel button").click()'); // Reset to defaults: dark again, pills-light on.
+  assert.equal(await evaluate(box('pills-light') + '.checked'), true);
+  assert.equal(await stored(settingsKey), null);
+  await evaluate(box('theme') + '.click()');
+  await pillReport('light after reset', readableLight);
+  await evaluate(box('theme') + '.click()');
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Tab status (on a dedicated origin with empty settings). The title is Monit's own title plus what we add.
   const monitTitle = 'Monit: fixture-node';
@@ -1336,7 +1440,7 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("#monit-toolkit-settings, #monit-toolkit-panel")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the twelve-checkbox panel inside an 800x600 window).');
+  console.log('Passed seven themed layouts, early theming on known origins (and none on first visit or blocked storage), cleanup on non-Monit pages, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus the settings panel (one button and panel per layout in the bottom-right corner, mouse and keyboard open/close, immediate and persisted feature switches with early application on reload, Dark mode checkbox kept in step with the top-bar button, reset, corrupt and blocked storage, narrow viewport, version match, none on non-Monit pages or in frames), plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks, plus status pills (status spans only, text colour kept, row height kept, panel switch and persistence) and content width (capped and centred at 1920px, unchanged at 1000px, panel switch and persistence) in dark and light, plus compact rows (off by default, vertical padding only, status-table rows dark-only and no taller in light mode, pills not clipped, panel switch, persistence and reset), plus tab status (overview count, breadcrumb and "(not OK)" on service, runtime and log pages, untouched on About, error and lookalike pages, off restores the title at once and after reload, back on and reset set it once, no doubling on a second injection), plus the status summary (exact text and links on the overview and variants, absent elsewhere, placed between banner and first table, readable and quiet in both themes, Monit elements unchanged, switch off, reload, back on, reset, second injection), plus log tail (scrolled to the end once and left alone after, off from the panel, notice only from 1,040,000 bytes with the text and form untouched, no text area), plus problems only (off by default, OK rows and all-OK tables hidden before the script runs, the bar and Show all, all-OK and pending and uncoloured cases, summary and title unaffected, other pages unaffected, reset), plus confirm risky actions (on by default; Stop, Restart and Disable monitoring on a service and Stop on the Runtime page ask with the exact message, dismissed sends nothing and accepted sends one unchanged POST; Start, Enable monitoring, validate, View log, forms outside #buttons, read-only pages and lookalikes never ask; forms as served; off from the panel at once, after reload, back on and reset; one dialog after a second injection), plus row highlight (on by default; in dark and light, pointer hover and keyboard focus tint every cell of a plain and of a striped row with the switch on and change nothing with it off; the dark tint is the 0.3.13 colour, the light tint differs from white and from the stripe and keeps text and link contrast at 4.5:1 or more; header rows are never tinted; panel switch, early attribute after reload, reset) and the panel with every checkbox inside an 800x600 window), plus readable pills in light mode (six darker colours, one per colour class, each at least 4.5:1 against the pill over a plain and a striped cell, on overview and service pages; only with the theme light, Status pills on and this switch on; dark mode and metric cells unchanged; panel switch, early attribute after reload, reset).');
 } finally {
   clearTimeout(timer);
   chrome.kill();

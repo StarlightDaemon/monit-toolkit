@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.14
+// @version      0.3.15
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -19,7 +19,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.14';
+  const VERSION = '0.3.15';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -43,6 +43,7 @@
     { id: 'confirm-actions', label: 'Confirm risky actions', hint: 'Asks before Stop, Restart, Disable monitoring or stopping the Monit web page.', on: true, run: ctx => confirmActions(ctx) },
     { id: 'problems-only', label: 'Problems only', hint: 'Hides services that are OK.', on: false, run: ctx => problemsOnly(ctx) },
     { id: 'row-highlight', label: 'Row highlight', hint: 'Tints the overview row under the pointer or keyboard focus.', on: true },
+    { id: 'pills-light', label: 'Readable pills in light mode', hint: 'Darker status colours for pills on the light page.', on: true },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -177,7 +178,8 @@
       max-width: 72ch;
     }
     /* Layout tweaks apply in both themes: scoped by TWEAK_ATTR, never by the theme attribute. */
-    html[${TWEAK_ATTR}] { --mt-name-col: 200px; --mt-content-width: 1400px; --mt-row-highlight: #d4e5fa; }
+    html[${TWEAK_ATTR}] { --mt-name-col: 200px; --mt-content-width: 1400px; --mt-row-highlight: #d4e5fa;
+      --mt-pill-green: #075c20; --mt-pill-red: #a80014; --mt-pill-orange: #933700; --mt-pill-yellow: #665400; --mt-pill-blue: #1733c4; --mt-pill-gray: #505050; }
     /* row-highlight: tint the overview row under the pointer or keyboard focus. Dark uses the palette's own colour;
        light uses --mt-row-highlight, a blue-grey that differs from both the plain (white) and the striped (#edf5ff) row.
        Cells only, so header rows (th) are never tinted. */
@@ -209,6 +211,15 @@
       line-height: 1.15;
       white-space: nowrap;
     }
+    /* pills-light: Monit's light status colours (lime, yellow, #999...) are faint on white, so with pills on, the pill text
+       gets darker colours of the same hue, each at least 4.5:1 against its own fill over white or the stripe. Border and fill
+       still derive from the text colour. Light theme only, and only the status spans that status-pills draws (same selector). */
+    html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.green-text { color: var(--mt-pill-green); }
+    html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.red-text { color: var(--mt-pill-red); }
+    html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.orange-text { color: var(--mt-pill-orange); }
+    html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.yellow-text { color: var(--mt-pill-yellow); }
+    html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.blue-text { color: var(--mt-pill-blue); }
+    html[${ATTR}="light"][${TWEAK_ATTR}~="status-pills"][${TWEAK_ATTR}~="pills-light"] :is(#header-row, #status-table) td > span.gray-text { color: var(--mt-pill-gray); }
     /* content-width: cap the data tables and centre them. The top bar, banner, footer and log are not capped. */
     html[${TWEAK_ATTR}~="content-width"] :is(#header-row, #status-table) {
       max-width: var(--mt-content-width);

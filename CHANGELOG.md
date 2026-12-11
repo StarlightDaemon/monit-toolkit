@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.15] — 2026-12-11
+
+- New feature `pills-light` (on by default, switchable in the settings panel), CSS only: in light mode, with **Status pills** on, the pill text uses darker colours of the same hue, because Monit's own light colours (lime, yellow, `#999`) are faint on white. Six variables on `<html>`: green `#075c20`, red `#a80014`, orange `#933700`, yellow `#665400`, blue `#1733c4`, gray `#505050`, each at least 4.5:1 against the pill's own fill over a white or striped cell. Border and fill still derive from the text colour. It applies only when the theme is light, `status-pills` is on and this switch is on, to the same status spans as `status-pills`; dark mode, metric cells (a colour class on the cell itself) and everything with Status pills off are unchanged.
+- Tests: two generated pages with all six colour classes in a plain and a striped row; every status span's colour, derived fill and border, and measured contrast (fill blended over the cell's real background); off, Status pills off, dark mode and metric cells unchanged; panel switch, reload and Reset. Changed assertions: `pillChecks` now expects the light-mode text colour to be the new colour with the pills on (it used to expect Monit's own) and Monit's own colour with Status pills off (it used to expect no change). The panel's checkbox list and count, the stored-settings map and the "all off" step now include the new feature, and the checkbox expectations are derived from the one feature list.
+
 ## [0.3.14] — 2026-12-11
 
 - New feature `row-highlight` (on by default, switchable in the settings panel), CSS only: the overview row under the pointer or holding keyboard focus is tinted. In dark mode this is the existing `--md-row-highlight` tint, now under the switch (on: unchanged from 0.3.13; off: no tint). In light mode, which had no tint, the row's cells get `--mt-row-highlight` (`#d4e5fa`, defined once on `<html>`), visibly different from both the plain (white) and striped (`#edf5ff`) rows, with Monit's text and link colours at 4.5:1 or more against it. Header rows are never tinted. With the switch off the light page is exactly as Monit drew it.
