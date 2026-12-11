@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.2
+// @version      0.3.3
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
 // @include      https://*:2812/*
@@ -18,6 +18,9 @@
   const STYLE_ID = 'monit-toolkit-style';
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
+  const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
+  // Layout tweaks, independent of the theme. Set one to false to turn it off.
+  const TWEAKS = { 'hide-promo': true, 'align-columns': true };
 
   // Fail closed in a frame or on a non-HTML response. No address check: page structure decides.
   if (window.top !== window.self ||
@@ -166,6 +169,18 @@
       padding: 1rem;
       max-width: 72ch;
     }
+    /* Layout tweaks apply in both themes: scoped by TWEAK_ATTR, never by the theme attribute. */
+    html[${TWEAK_ATTR}] { --mt-name-col: 200px; }
+    /* hide-promo: blank the centre cell of the three-cell top bar. visibility keeps the layout. */
+    html[${TWEAK_ATTR}~="hide-promo"] #main table#nav tr > td:nth-child(2):nth-last-child(2) {
+      visibility: hidden;
+    }
+    /* align-columns: native .first is unreliable (duplicate class attribute), so match structurally. */
+    html[${TWEAK_ATTR}~="align-columns"] #header-row tr:first-child > th:first-child {
+      box-sizing: content-box;
+      width: var(--mt-name-col);
+      min-width: var(--mt-name-col);
+    }
     @media (max-width: 48rem) {
       html[${ATTR}="dark"] #buttons tr {
         display: flex;
@@ -174,6 +189,10 @@
       }
       html[${ATTR}="dark"] #buttons td { padding: 0; }
       html[${ATTR}="dark"] #header-row .first { min-width: 0; width: auto; }
+      html[${TWEAK_ATTR}~="align-columns"] #header-row tr:first-child > th:first-child {
+        width: auto;
+        min-width: 0;
+      }
     }
     /* Native semantic classes: preserve the meaning, not the old neon hues. */
     html[${ATTR}="dark"] .green-text,
@@ -231,6 +250,9 @@
   button.id = BUTTON_ID;
   button.textContent = 'Dark mode';
   button.setAttribute('aria-label', 'Dark mode');
+
+  const tweaks = Object.keys(TWEAKS).filter(name => TWEAKS[name]).join(' ');
+  if (tweaks) document.documentElement.setAttribute(TWEAK_ATTR, tweaks);
 
   const apply = () => {
     document.documentElement.setAttribute(ATTR, theme);

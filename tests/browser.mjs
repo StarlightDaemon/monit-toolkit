@@ -133,6 +133,24 @@ function nativeSnapshot() {
   const selectors = 'form, meta[http-equiv], textarea, a';
   return Array.from(document.querySelectorAll(selectors), el => el.outerHTML).join('\n');
 }
+const tweakAttr = 'data-monit-toolkit-tweaks';
+// Layout tweaks must hold in whichever theme is showing.
+async function tweakChecks(label) {
+  assert.equal(await style('#nav td:nth-child(2)', 'visibility'), 'hidden', label + ' promo');
+  assert.equal(await style('#nav td:first-child', 'visibility'), 'visible', label + ' home');
+  assert.equal(await style('#nav td:last-child', 'visibility'), 'visible', label + ' version cell');
+  assert.equal(await evaluate('document.querySelector("#nav td:last-child").contains(' + button + ')'), true, label);
+  assert.equal(await style('#monit-toolkit-toggle', 'visibility'), 'visible', label + ' toggle');
+  await until('innerWidth > 375');
+  const lefts = await evaluate('Array.from(document.querySelectorAll("#header-row tr:first-child > th:nth-child(2)"), th => th.getBoundingClientRect().left)');
+  assert.equal(lefts.length, 3, label);
+  assert.ok(Math.max(...lefts) - Math.min(...lefts) <= 1, label + ' Status columns aligned: ' + lefts);
+  await command('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: false });
+  await until('innerWidth === 375');
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#header-row tr:first-child > th:first-child"), th => getComputedStyle(th).minWidth)'), ['0px', '0px', '0px'], label + ' narrow');
+  await command('Emulation.clearDeviceMetricsOverride');
+  await until('innerWidth !== 375'); // Let the viewport settle before the next measurement.
+}
 const timer = setTimeout(() => chrome.kill(), 45000);
 try {
   const { targetInfos } = await command('Target.getTargets');
@@ -160,11 +178,12 @@ try {
     assert.equal(await style('body', 'backgroundColor'), 'rgb(17, 20, 24)', path);
     assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true, path);
     assert.equal(await evaluate(button + '.form'), null, path);
+    assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ')'), 'hide-promo align-columns', path);
     await evaluate(source);
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-toggle").length'), 1);
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-style").length'), 1);
     if (path === '/') {
-      assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#header-row"), t => getComputedStyle(t.querySelector("td")).paddingTop)'), ['6px', '6px']);
+      assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#header-row"), t => getComputedStyle(t.querySelector("td")).paddingTop)'), ['6px', '6px', '6px']);
       const metric = 'td.right.red-text';
       const idleMetric = 'tr:has(a[href="sample-idle"]) td.right';
       const highlight = 'rgb(48, 61, 77)';
@@ -185,6 +204,12 @@ try {
       await evaluate(button + '.click()');
       assert.notEqual(await style(idleMetric, 'backgroundColor'), highlight);
       await evaluate(button + '.click()');
+      await tweakChecks('dark');
+      await evaluate(button + '.click()');
+      assert.equal(await evaluate(pressed), 'false');
+      await tweakChecks('light');
+      await evaluate(button + '.click()');
+      assert.equal(await evaluate(pressed), 'true');
     }
     if (path === '/sample-worker') assert.equal(await style('td.red-text pre', 'color'), 'rgb(255, 148, 148)');
     if (path === '/_runtime') assert.equal(await style('td[style="color:red;"]', 'color'), 'rgb(255, 148, 148)');
@@ -249,10 +274,10 @@ try {
   assert.equal(await evaluate('document.querySelector("iframe").contentDocument.querySelector("button")'), null);
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, expectedDocuments);
-  console.log('Passed seven themed layouts, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks.');
+  console.log('Passed seven themed layouts, layout tweaks (promo hidden, Status aligned, narrow release) in dark and light, dark/light and keyboard behavior, native markup, refresh, duplicate, storage, frame and MIME checks, plus multi-origin (HTTP, bare IP, no port), reverse-proxy sub-path, lookalike-page and previous-preference checks.');
 } finally {
   clearTimeout(timer);
   chrome.kill();
   await exited;
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

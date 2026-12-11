@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3] — 2026-12-10
+
+- Added layout tweaks, which work in both dark and light mode. The Dark mode button still switches colours only. Each tweak has an on/off switch in the `TWEAKS` list at the top of the script.
+- `hide-promo`: hides the "Use M/Monit to manage all your Monit instances" text in the middle of the top bar. Home, the version link and the Dark mode button stay where they are.
+- `align-columns`: gives the first column of every overview table the same width (`--mt-name-col`, 200px), so Status starts at the same place in the System, Program, Filesystem and Host tables. On narrow windows the width is released.
+- Fixtures now show the live top-bar wording, and the overview has a Program table with the same malformed header markup as Monit's. The offline tests check both tweaks in dark and light mode, and the test cleanup now retries if Chrome is still writing to its profile.
+
 ## [0.3.2] — 2026-12-10
 
 - Works on any Monit dashboard on port 2812 over HTTP or HTTPS. The script no longer checks the address; it recognises Monit by page structure instead (the navigation's `Monit` version link, the About heading, or the error-page signature), so unrelated sites are left alone.

@@ -1,15 +1,15 @@
 # Monit Toolkit
 
-**Version 0.3.2**
+**Version 0.3.3**
 
-Monit Toolkit adds dark mode to the native Monit web interface with one dependency-free userscript. It makes service status colors, tables, and logs easier to read. In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
+Monit Toolkit refines the native Monit web interface with one dependency-free userscript. It adds a dark mode that makes service status colors, tables, and logs easier to read, plus a few small layout tweaks (see Customization). In dark mode, hovering over a service row or focusing its link highlights the full row so you can follow its metrics across the table. Its scope is the web page itself. Future changes should improve how people read or navigate that page. Monit 6.1.0 is the primary compatibility target. The overview and runtime layouts from 5.34.3 are also represented in the source review.
 
 ## Installation
 
 1. In Tampermonkey or Violentmonkey, disable the previous Monit Dark Mode script if installed. The new namespace can create a second manager entry.
 2. Create a new userscript in one manager, replace the template with the entire contents of `monit-toolkit.user.js`, save it and enable it. Enable browser-level userscript execution if your manager requires it.
 3. Open your Monit dashboard and authenticate normally. The script runs on any address with port 2812, over HTTP or HTTPS. For a different port or a reverse-proxied address, add that address as a custom include/match rule for the script in the userscript manager's per-script settings, or edit the `@include` lines. The script decides whether to act from Monit's page structure, not from the address.
-4. Use **Dark mode** beside the version link, or at the top of About and native error pages. Tab to the button and press Space or Enter. Pressed means dark. Turning it off restores Monit's light presentation with the toggle still available.
+4. Use **Dark mode** beside the version link, or at the top of About and native error pages. Tab to the button and press Space or Enter. Pressed means dark. Turning it off restores Monit's light colours with the toggle still available; the layout tweaks stay on.
 
 Dark is the default. Each page reads the origin-local preference, including on native refresh. With storage blocked, a selection lasts for the current page.
 
@@ -34,6 +34,15 @@ Edit the centralized `--md-*` CSS variables in the userscript manager, then save
 | `--md-cell-y`, `--md-cell-x` | Status table cell padding | `7px`, `10px` |
 | `--md-overview-y` | Overview table vertical cell padding | `6px` |
 
+### Layout tweaks
+
+Layout tweaks are independent of the theme: they apply in dark and light mode, and the Dark mode button never turns them off. They are listed in `TWEAKS` near the top of the script. Set a tweak to `false` there, save and reload to turn it off.
+
+| Tweak | What it does |
+|---|---|
+| `hide-promo` | Hides the "Use M/Monit to manage all your Monit instances" text in the middle of the top bar. It is hidden, not removed, so the bar keeps its layout and Home, the version link and the Dark mode button stay put. |
+| `align-columns` | Gives the first column of every overview table the same width so Status lines up across System, Program, Filesystem and Host. The width is `--mt-name-col` (default `200px`, set on `<html>`). Narrow windows release it. |
+
 Change `DEFAULT_THEME` to `light` to make the native theme the default for new preferences. Existing stored preferences take precedence. Keep status hues distinct. The toggle's light-mode styling is separate from the dark palette.
 
 ## Privacy and removal
@@ -56,8 +65,11 @@ The v0.3.1 offline Chrome suite also passed across all seven layouts. It exercis
 
 On 2026-12-10 the v0.3.2 `node --check` and offline Chrome suite passed with Chrome for Testing. Beyond the earlier checks, the suite themed the overview on an HTTPS fixture host, a plain-HTTP bare IP and a no-port reverse-proxy host, and themed the overview and About page under a `/monit/` sub-path. It left lookalike pages unthemed (a nav table without a Monit version link, an About-titled page at a path not ending in `/_about`, an About page and an error page whose signature is not Monit's). It confirmed that a preference stored only under the previous key loads, and that toggling writes the new key and leaves the old one. Userscript managers and live dashboards were not exercised.
 
+On 2026-12-10 the v0.3.3 `node --check` and offline Chrome suite passed with Chrome for Testing. The suite added checks, in dark and light mode, that the centre top-bar cell is hidden while the first and last cells and the toggle stay visible, that the Status header starts at the same position in all three overview fixture tables, that the first-column minimum width is released at a 375px viewport, and that native markup is unchanged. Scratch copies with each tweak disabled, or with its CSS broken, made the matching assertion fail. Userscript managers, real Monit pages and real service names were not exercised.
+
 ### Remaining acceptance checks
 
+- Confirm on the live dashboard that the promo is hidden, that Status lines up across System, Program, Filesystem and Host at desktop width, and that 200px suits the real service names.
 - Confirm in Tampermonkey and Violentmonkey that the two port-2812 include patterns match a real dashboard on HTTP and HTTPS.
 - Confirm on a live dashboard that the navigation version link, the About heading and the error-page signature really begin with "Monit"; the fixtures are synthetic.
 - The previous script used different element IDs, so make sure the old version is replaced rather than running alongside.
