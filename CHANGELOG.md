@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.33] — 2026-12-12
+
+- **The script no longer reads the predecessor's theme key.** A theme saved only under that older key is no longer picked up: choose it once more with the **Dark mode** button. The reason is that nobody else has installed this script or its predecessor, so there is no saved choice to carry over, and no backwards compatibility is kept until the script is declared publicly in use. The current keys are unchanged (`monit-toolkit.theme.v1`, `monit-toolkit.settings.v1`, `monit-toolkit.filter.v1`).
+- **Tests:** the carry-over test and its seeded origin are removed; the static header check near the start of `tests/browser.mjs` now also asserts that the script source holds no trace of the older key or of the `LEGACY_KEY` constant.
+
 ## [0.3.32] — 2026-12-11
 
 - **Script metadata added, no behaviour change.** The userscript header gains `@license MIT`, `@homepageURL` and `@supportURL`, which point at the public repository and its issue tracker. `@namespace` is deliberately unchanged (`monit-toolkit`): a new namespace would make a second entry in the userscript manager. `@updateURL` and `@downloadURL` are not added: update addresses wait for the first release.

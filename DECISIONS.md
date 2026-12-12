@@ -22,9 +22,11 @@ Because the repository is public, three kinds of private detail were replaced du
 
 On 2026-12-11 the owner asked for a licence to be ready for publication. MIT was chosen because the owner's other public repositories use it; `LICENSE` is the same text. Approving the first push confirms the choice. The pages in `tests/fixtures/` reproduce the page structure and stylesheet that Monit 6.1.0 serves, with synthetic data; `README.md` says so and names Monit's own licence.
 
-## D-004: The legacy storage key keeps its old name (held: owner)
+## D-004: The legacy storage key keeps its old name (closed)
 
 The script reads one legacy storage key, written by the script it replaced, so that a theme saved by that script is still found. The key's name begins with the label of the host the old script was written for. It is kept because renaming it would stop that lookup from working. The owner can decide to drop the legacy lookup in a later version; the key would then also have to be replaced in the history before publication, or accepted as it is.
+
+On 2026-12-12 the owner decided that no one else has installed the script or its predecessor. The fallback was therefore removed in 0.3.33, and no backwards compatibility is kept until the owner declares the script publicly in use.
 
 ## D-005: Script metadata for publication (open)
 

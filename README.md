@@ -140,7 +140,6 @@ To make light the default theme, change `DEFAULT_THEME` to `light`. To change a 
   - `monit-toolkit.settings.v1`: which switches are on.
   - `monit-toolkit.filter.v1`: the text in the Service filter box, for the current tab only.
 - **Permissions:** `@grant none`. It asks the userscript manager for no privileges.
-- An older key, `sentinel01.monit-dark.theme.v1`, is read once so that a theme saved by the script's predecessor carries over. It is never written.
 
 The full account, feature by feature, is in [docs/privacy.md](docs/privacy.md).
 

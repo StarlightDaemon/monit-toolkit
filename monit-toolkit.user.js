@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.32
+// @version      0.3.33
 // @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
@@ -16,13 +16,12 @@
 (() => {
   'use strict';
   const KEY = 'monit-toolkit.theme.v1';
-  const LEGACY_KEY = 'sentinel01.monit-dark.theme.v1'; // Read-only fallback.
   const ATTR = 'data-monit-toolkit-theme';
   const STYLE_ID = 'monit-toolkit-style';
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.32';
+  const VERSION = '0.3.33';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -658,10 +657,8 @@
   let known = false; // A stored value means this address was recognised as Monit before.
   try {
     const saved = localStorage.getItem(KEY);
-    const legacy = localStorage.getItem(LEGACY_KEY);
     if (valid(saved)) theme = saved;
-    else if (valid(legacy)) theme = legacy;
-    known = valid(saved) || valid(legacy);
+    known = valid(saved);
   } catch { /* Storage blocked: never known, so the theme starts at the ready phase. */ }
 
   const style = document.createElement('style');
@@ -1366,7 +1363,7 @@
     };
     reconcile();
     loaded = false;
-    // Marks this address as known for the next load. Also carries a legacy choice forward.
+    // Marks this address as known for the next load.
     try { if (!valid(localStorage.getItem(KEY))) localStorage.setItem(KEY, theme); } catch { /* No storage. */ }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true });

@@ -50,7 +50,7 @@ Hands-on checks on a real dashboard that the automated suite cannot do. They are
 - Confirm in Tampermonkey and Violentmonkey that the two port-2812 include patterns match a real dashboard on HTTP and HTTPS.
 - The navigation version link (`Monit 6.1.0`), the About heading and the error-page signature (`monit 6.1.0`, in lower case) really begin with "Monit" (settled by the local Monit 6.1.0 capture of 2026-12-11, not by a live dashboard); the script's check ignores letter case.
 - The previous script used different element IDs, so make sure the old version is replaced rather than running alongside.
-- Record the installed Monit version and test installation independently in Tampermonkey. Check that a saved v0.2.0 light preference carries forward.
+- Record the installed Monit version and test installation independently in Tampermonkey.
 - Check the overview, service, runtime, About and log pages at desktop and narrow widths. Inspect long values, focus visibility, status colors and button placement. A browser-generated error or authentication prompt may use the browser's own presentation.
 - Follow native links and wait for a natural refresh. Verify theme persistence and form visibility without submitting a service action. Disable and reload to check rollback.
 
