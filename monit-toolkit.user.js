@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.34
+// @version      0.3.35
 // @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
@@ -21,7 +21,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.34';
+  const VERSION = '0.3.35';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -1312,7 +1312,13 @@
       settings[id] = on;
       applyTweaks();
       box(id).checked = on;
-      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* No storage. */ }
+      // Another tab may have edited or reset the saved switches since this page loaded.
+      // Merge only this choice. Applying remote changes here could end a local pause.
+      try {
+        const latest = readSettings();
+        latest[id] = on;
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(latest));
+      } catch { /* No storage. */ }
     };
     for (const f of FEATURES) box(f.id).addEventListener('change', event => switchFeature(f.id, event.target.checked));
     reset.addEventListener('click', () => {

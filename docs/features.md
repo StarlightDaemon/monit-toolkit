@@ -25,7 +25,7 @@ Edit the centralized `--md-*` CSS variables in the userscript manager, then save
 
 ## Layout tweaks
 
-Layout tweaks are independent of the theme: they apply in dark and light mode, and the Dark mode button never turns them off. They are listed in the `FEATURES` table near the top of the script, each with an id, a label, a description and a default (`on`). Those entries are the defaults; the settings panel overrides them per dashboard address. To change a default for everyone, edit `on` there, save and reload; an address that has its own saved switch keeps it until you press Reset to defaults in the panel.
+Layout tweaks are independent of the theme: they apply in dark and light mode, and the Dark mode button never turns them off. They are listed in the `FEATURES` table near the top of the script, each with an id, a label, a description and a default (`on`). Those entries are the defaults; the settings panel overrides them per dashboard address. Each switch saves its own change against the latest stored settings. Other tabs pick up the changes on reload. To change a default for everyone, edit `on` there, save and reload; an address that has its own saved switch keeps it until you press Reset to defaults in the panel.
 
 | Tweak | What it does |
 |---|---|

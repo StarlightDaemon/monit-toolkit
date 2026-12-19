@@ -931,6 +931,19 @@ try {
   const metaVersion = source.match(/^\/\/ @version\s+(\S+)$/m)[1];
   assert.equal(source.match(/const VERSION = '([^']+)'/)[1], metaVersion);
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel .mt-version").textContent'), metaVersion);
+  // Simulate a later write from another tab before this tab saves its stale settings.
+  await evaluate(`localStorage.setItem("${settingsKey}", '{"compact-rows":true,"unknown":true}')`);
+  await evaluate(box('hide-promo') + '.click()');
+  assert.deepEqual(await storedSettings(), mapOf(false, true, true, true, true), 'keep the other tab’s switch');
+  await visit('/', settingsOrigin);
+  assert.equal(await evaluate(box('compact-rows') + '.checked'), true);
+  assert.equal(await evaluate(box('hide-promo') + '.checked'), false);
+  // A reset in another tab must also survive an unrelated edit here.
+  await evaluate(`localStorage.removeItem("${settingsKey}")`);
+  await evaluate(box('align-columns') + '.click()');
+  assert.deepEqual(await storedSettings(), mapOf(true, false, true, true, false), 'keep the other tab’s reset');
+  await evaluate('document.querySelector("#monit-toolkit-panel button").click()');
+  await visit('/', settingsOrigin);
   // Mouse: click opens with focus on the first checkbox; Escape closes and returns focus to the button.
   await click('#monit-toolkit-settings');
   assert.equal(await panelOpen(), true);

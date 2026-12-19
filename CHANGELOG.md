@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.35] — 2026-12-19
+
+- Saving a switch now preserves unrelated changes and resets already saved in other tabs. Browser tests simulate both cases and check the next load.
+
 ## [0.3.34] — 2026-12-19
 
 - Service tabs now show `(not OK)` for yellow status text, matching the overview. The browser suite checks a yellow-only service beside the red, orange and healthy variants.

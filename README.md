@@ -28,7 +28,7 @@ The script runs on any address with port 2812. It does not update itself yet: in
 - **Dark mode** button in Monit's top bar: switches between dark (the default) and Monit's own light colours.
 - **Gear** button, bottom right: one checkbox per feature, and **Reset to defaults**.
 
-Choices apply at once and are stored per Monit address.
+Choices apply at once in this tab. Other tabs at the same Monit address pick them up on reload.
 
 ## Features
 
@@ -126,7 +126,7 @@ The pill colours and the rest are in the [feature reference](docs/features.md). 
 - **Reads:** only the Monit page it runs on. It never reads or touches Monit's security token.
 - **Stores**, in the browser only, per Monit address:
   - `monit-toolkit.theme.v1`: `dark` or `light`.
-  - `monit-toolkit.settings.v1`: which switches are on.
+  - `monit-toolkit.settings.v1`: which switches are on. Each edit preserves other switches already saved by another tab.
   - `monit-toolkit.filter.v1`: the Service filter text, for the current tab only.
 - **Reset:** **Reset to defaults** in the settings panel clears the saved switches and sets the theme back to dark.
 - **Uninstall:** remove the script in the userscript manager and reload. To remove the stored choices too, delete the keys above from the Monit address's storage.
