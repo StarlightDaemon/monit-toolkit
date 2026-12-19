@@ -323,9 +323,19 @@ async function evaluate(expression) {
   if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description);
   return result.result.value;
 }
+// A document can disappear between a navigation and a read-only readiness check.
+// Retry only that transient DevTools error within the caller's existing timeout.
+async function pollDocument(expression) {
+  try {
+    return await evaluate(expression);
+  } catch (error) {
+    if (error.message === 'Runtime.evaluate: Inspected target navigated or closed') return false;
+    throw error;
+  }
+}
 async function until(expression) {
   for (let attempt = 0; attempt < 150; attempt++) {
-    if (await evaluate(expression)) return;
+    if (await pollDocument(expression)) return;
     await delay(30);
   }
   throw Error('Timed out waiting for ' + expression);
@@ -2557,15 +2567,7 @@ try {
     const enabled = () => waitUntil(async () => (await state())?.disabled === false, 'the button to be enabled');
     // The page has been reloaded (the marker set on the old page is gone) and has loaded.
     const mark = () => evaluate('window.oldPage = true');
-    const reloaded = () => waitUntil(async () => {
-      try {
-        return await evaluate('window.oldPage === undefined && window.fixtureReady && document.readyState === "complete"');
-      } catch (error) {
-        // Only this read-only poll may race the destruction of the old document.
-        if (error.message === 'Runtime.evaluate: Inspected target navigated or closed') return false;
-        throw error;
-      }
-    }, 'the reload');
+    const reloaded = () => waitUntil(() => pollDocument('window.oldPage === undefined && window.fixtureReady && document.readyState === "complete"'), 'the reload');
     const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
     const boxOf = selector => evaluate('(() => { const e = document.querySelector(' + JSON.stringify(selector) + '); if (!e) return null; const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })()');
     const setView = async (width, height) => {
