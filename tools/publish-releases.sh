@@ -8,13 +8,16 @@ repo=StarlightDaemon/monit-toolkit
 cd "$(git rev-parse --show-toplevel)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# Finish every page of the lookup before creating anything. A failed request
+# must never be interpreted as a missing release.
+gh api "repos/$repo/releases" --paginate --jq '.[].tag_name' > "$tmp/releases"
 while IFS='|' read -r tag title; do
   [ -n "$tag" ] || continue
-  if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+  if grep -Fxq -- "$tag" "$tmp/releases"; then
     echo "exists:  $tag"
     continue
   fi
-  git show "$tag:monit-toolkit.user.js" > "$tmp/monit-toolkit.user.js"
+  git show "refs/tags/$tag:monit-toolkit.user.js" > "$tmp/monit-toolkit.user.js"
   gh release create "$tag" "$tmp/monit-toolkit.user.js" --repo "$repo" --verify-tag --prerelease \
     --title "$title" --notes-file "docs/releases/$tag.md"
   echo "created: $tag"
