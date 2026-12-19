@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.38
+// @version      0.3.39
 // @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
@@ -21,7 +21,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.38';
+  const VERSION = '0.3.39';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -55,6 +55,7 @@
     { id: 'compact-rows', group: 'Layout', label: 'Compact rows', hint: 'Tighter rows, to fit more on screen.', on: false },
     { id: 'tab-status', group: 'Overview', label: 'Status in tab title', hint: 'Shows how many services are not OK in the browser tab.', on: true, run: ctx => tabStatus(ctx) },
     { id: 'status-summary', group: 'Overview', label: 'Status summary', hint: 'One line under the banner with the count of services in each state.', on: true, run: () => statusSummary() },
+    { id: 'copy-summary', group: 'Overview', label: 'Copy status summary', hint: 'Adds a Copy button to Status summary. Only service counts are copied.', on: false },
     { id: 'log-tail', group: 'Actions and tools', label: 'Log opens at newest', hint: 'Scrolls the log view to its last lines.', on: true, run: () => logTail() },
     { id: 'confirm-actions', group: 'Actions and tools', label: 'Confirm risky actions', hint: 'Asks before Stop, Restart, Disable monitoring or stopping the Monit web page.', on: true, run: ctx => confirmActions(ctx) },
     { id: 'problems-only', group: 'Overview', label: 'Problems only', hint: 'Hides services that are OK.', on: false, run: ctx => problemsOnly(ctx) },
@@ -471,7 +472,7 @@
       font: 13px/1.5 system-ui, sans-serif;
       text-align: center;
     }
-    #${PROBLEMS_ID} button {
+    :is(#${SUMMARY_ID}, #${PROBLEMS_ID}) button {
       appearance: none;
       margin: 0 0 0 8px;
       padding: 2px 10px;
@@ -483,7 +484,7 @@
       cursor: pointer;
     }
     html[${ATTR}="dark"] #${PROBLEMS_ID} { color: var(--md-text); font-family: var(--md-font); }
-    html[${ATTR}="dark"] #${PROBLEMS_ID} button { background: var(--md-raised); color: var(--md-text); border-color: var(--md-border); }
+    html[${ATTR}="dark"] :is(#${SUMMARY_ID}, #${PROBLEMS_ID}) button { background: var(--md-raised); color: var(--md-text); border-color: var(--md-border); }
     /* service-filter: a quiet line of ours under the banner (and the summary and problems bar): a search box and the count. It takes its text size from
        the line, so it grows with wall mode; the box is as wide as 16 characters and never wider than the window. */
     #${FILTER_ID} {
@@ -707,6 +708,37 @@
   const notOk = service => service.state === 'failed' || service.state === 'changed';
   const problemShown = service => service.state !== 'ok' || service.pending; // What problems-only leaves visible (see problemsOnly).
 
+  // Optional controls share their parent feature's lifetime.
+  const settingsWatchers = new Set();
+  const copyControl = (line, counts) => {
+    const button = own('button', { type: 'button', textContent: 'Copy counts' });
+    let reset;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(counts);
+      } catch {
+        if (button.isConnected) window.prompt('Copy these service counts:', counts);
+        return;
+      }
+      if (!button.isConnected) return;
+      button.textContent = 'Copied';
+      clearTimeout(reset);
+      reset = setTimeout(() => { button.textContent = 'Copy counts'; }, 2000);
+    });
+    const sync = () => {
+      if (settings['copy-summary']) {
+        if (!button.isConnected) line.append(button);
+      } else {
+        clearTimeout(reset);
+        button.remove();
+        button.textContent = 'Copy counts';
+      }
+    };
+    settingsWatchers.add(sync);
+    sync();
+    return () => { settingsWatchers.delete(sync); clearTimeout(reset); };
+  };
+
   // status-summary: on the overview only, one line after the banner with the count in each state, and the failing
   // or changed services as links of our own (same href as Monit's row link). Built with DOM methods only.
   const statusSummary = () => {
@@ -724,6 +756,8 @@
       if (i) line.append(', ');
       line.append(bad ? own('span', { className: 'mt-bad', textContent: count + ' ' + label }) : count + ' ' + label);
     });
+    // Capture only our generated counts before adding any service names or links.
+    const counts = line.textContent;
     const problems = services.filter(notOk);
     if (problems.length) line.append(' \u2014 ');
     problems.forEach((service, i) => {
@@ -733,7 +767,8 @@
       line.append(name);
     });
     banner.after(line);
-    return () => line.remove();
+    const stopCopy = copyControl(line, counts);
+    return () => { stopCopy(); line.remove(); };
   };
 
   // problems-only: the hiding itself is CSS (see the rules above); this marks what CSS cannot know and adds the bar
@@ -1377,6 +1412,7 @@
           running.delete(f.id);
         }
       }
+      for (const sync of settingsWatchers) sync();
     };
     reconcile();
     loaded = false;

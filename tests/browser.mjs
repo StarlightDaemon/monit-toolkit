@@ -373,8 +373,8 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'pause-refresh', 'relative-times', 'service-filter', 'keyboard-shortcuts'];
-const offByDefault = ['compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'pause-refresh', 'service-filter', 'keyboard-shortcuts'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'copy-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'pause-refresh', 'relative-times', 'service-filter', 'keyboard-shortcuts'];
+const offByDefault = ['copy-summary', 'compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'pause-refresh', 'service-filter', 'keyboard-shortcuts'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
 const defaultTweaks = tweaksOf(defaultIds);
@@ -932,7 +932,7 @@ try {
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-style").length'), 1, path);
   }
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'pause-refresh': false, 'relative-times': true, 'service-filter': false, 'keyboard-shortcuts': false, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'copy-summary': false, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'pause-refresh': false, 'relative-times': true, 'service-filter': false, 'keyboard-shortcuts': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -940,7 +940,7 @@ try {
   const panelGroups = {
     'Look': ['theme', 'hide-promo', 'status-pills', 'row-highlight', 'pills-light'],
     'Layout': ['align-columns', 'content-width', 'compact-rows', 'narrow-tables', 'sticky-bar', 'wall-mode'],
-    'Overview': ['tab-status', 'status-summary', 'problems-only', 'relative-times', 'service-filter'],
+    'Overview': ['tab-status', 'status-summary', 'copy-summary', 'problems-only', 'relative-times', 'service-filter'],
     'Actions and tools': ['log-tail', 'confirm-actions', 'jump-to-actions', 'refresh-countdown', 'pause-refresh', 'keyboard-shortcuts'],
   };
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#monit-toolkit-panel fieldset'), group =>
@@ -1536,6 +1536,34 @@ try {
     await visit(path, settingsOrigin);
     assert.equal(await summaryNow(), null, path);
   }
+  // Capture clipboard writes without touching the machine's clipboard.
+  await visit('/', settingsOrigin);
+  const copy = 'document.querySelector("#monit-toolkit-summary button")';
+  assert.equal(await evaluate(copy), null);
+  await evaluate(`window.writes = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async text => { window.writes.push(text); }
+    } });`);
+  await setFeature('copy-summary', true);
+  assert.deepEqual(await evaluate('window.writes'), []);
+  await evaluate(copy + '.click()');
+  await until(copy + '.textContent === "Copied"');
+  assert.deepEqual(await evaluate('window.writes'), ['4 services: 2 OK, 1 failing, 1 initializing']);
+  await setFeature('status-summary', false);
+  assert.equal(await evaluate(copy), null);
+  await setFeature('status-summary', true);
+  assert.equal(await evaluate(copy + '.textContent'), 'Copy counts');
+  await evaluate('navigator.clipboard.writeText = async () => { throw Error("blocked"); }; window.prompt = (_, text) => window.manual = text;');
+  await evaluate(copy + '.click()');
+  await until('window.manual !== undefined');
+  assert.equal(await evaluate('window.manual'), '4 services: 2 OK, 1 failing, 1 initializing');
+  await visit('/many', settingsOrigin);
+  await evaluate('Object.defineProperty(navigator, "clipboard", { value: undefined }); window.prompt = (_, text) => window.manual = text;');
+  await evaluate(copy + '.click()');
+  assert.equal(await evaluate('window.manual'), '4 services: 1 OK, 1 failing, 2 changed');
+  await setFeature('copy-summary', false);
+  assert.equal(await evaluate(copy), null);
+  await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
   // Log tail (same origin, empty settings): the text area opens at its end; a notice appears only near Monit's 1 MiB limit.
   const notice = 'document.querySelector("#monit-toolkit-log-notice")';
   const tail = () => evaluate('(() => { const a = document.querySelector("textarea"); return { top: a.scrollTop, gap: a.scrollHeight - a.scrollTop - a.clientHeight, room: a.scrollHeight - a.clientHeight }; })()');

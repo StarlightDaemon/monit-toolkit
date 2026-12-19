@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.39] — 2026-12-19
+
+- Added **Copy status summary**, off by default. Copy the overview counts without service names, links or log text. The browser offers manual copying if direct access fails.
+- Tests cover explicit activation, exact clipboard contents, unavailable and denied clipboard access, persistence and cleanup.
+
 ## [0.3.38] — 2026-12-19
 
 - The settings panel groups the existing controls under Look, Layout, Overview, and Actions and tools. The README follows the same keyboard order. Saved choices and defaults are unchanged.

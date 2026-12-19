@@ -58,6 +58,7 @@ Choices apply at once in this tab. Other tabs at the same Monit address pick the
 |---|---|---|
 | Status in tab title | on | Counts problems on the overview and flags red, orange or yellow service status in the tab. |
 | Status summary | on | One line counting the services in each state, with links to those that need attention. |
+| Copy status summary | off | Adds **Copy counts** to Status summary. Copies totals without service names or links. |
 | Problems only | off | Hides services that are OK. |
 | Relative times | on | Adds a note such as "3 min ago" after dates. |
 | Service filter | off | A search box that hides services whose names do not match. |
