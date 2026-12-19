@@ -6,6 +6,8 @@ The script activates only in a top-level HTML document that has Monit's own stru
 
 **Copy status summary** writes only generated counts and state labels to the clipboard when you press **Copy counts**. It never reads the clipboard. If writing fails, a dialog offers the same text for manual copying. The toolkit keeps no clipboard history.
 
+**Refresh overdue** uses page visibility and the existing refresh clock locally. It makes no requests and saves only its switch.
+
 To reset your choices, press **Reset to defaults** in the settings panel. This removes the settings key and sets the theme back to dark.
 
 To uninstall, disable or remove the script in the manager and reload each dashboard tab. To clear saved data, remove `monit-toolkit.theme.v1` and `monit-toolkit.settings.v1` from the dashboard origin's local storage. Close each dashboard tab or remove `monit-toolkit.filter.v1` from its session storage.

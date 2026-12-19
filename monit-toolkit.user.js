@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.39
+// @version      0.3.40
 // @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
@@ -21,7 +21,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.39';
+  const VERSION = '0.3.40';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -66,6 +66,7 @@
     { id: 'sticky-bar', group: 'Layout', label: 'Sticky top bar', hint: 'Keeps the top bar in view while scrolling.', on: false },
     { id: 'wall-mode', group: 'Layout', label: 'Wall display mode', hint: 'On the overview, hides the bars and enlarges the text. Escape leaves it.', on: false, run: ctx => wallMode(ctx) },
     { id: 'refresh-countdown', group: 'Actions and tools', label: 'Refresh countdown', hint: 'Shows when the page was loaded and when it will next reload.', on: false, run: () => refreshCountdown() },
+    { id: 'refresh-overdue', group: 'Actions and tools', label: 'Refresh overdue', hint: 'Warns in Refresh countdown when a visible page is 10 seconds late.', on: false },
     { id: 'pause-refresh', group: 'Actions and tools', label: 'Pause button', hint: 'Adds a button that holds Monit\'s automatic reload for up to 9 minutes.', on: false, run: () => pauseRefresh() },
     { id: 'relative-times', group: 'Overview', label: 'Relative times', hint: 'Adds "3 min ago" after dates. Assumes this browser and the Monit host share a time zone.', on: true, run: () => relativeTimes() },
     { id: 'service-filter', group: 'Overview', label: 'Service filter', hint: 'A box on the overview that hides services whose names do not match.', on: false, run: ctx => serviceFilter(ctx) },
@@ -579,6 +580,7 @@
       text-overflow: ellipsis;
       opacity: .75;
     }
+    #${REFRESH_ID}.mt-overdue { opacity: 1; border-color: #c68419; font-weight: 600; }
     #${REFRESH_ID}:hover { opacity: 1; }
     /* pause-refresh: its button takes the corner (72px wide, whatever it reads), so the label moves right of it and gets that much less room.
        Its "Paused" text sits beside the button, or above the row when the countdown label already sits there. Scoped by the switches. */
@@ -1085,19 +1087,37 @@
     let label = null;
     let stamp = ''; // The load time as hh:mm:ss, in the browser's local time.
     let timer = 0;
+    let visibleSince = 0;
     const show = () => {
-      const left = Math.max(0, seconds - Math.floor((performance.now() - loadAt) / 1000));
-      const text = 'Updated ' + stamp + (held ? ' \u00b7 paused' : seconds < COUNTDOWN_MIN ? '' : ' \u00b7 ' + (left ? 'next in ' + left + ' s' : 'next: now'));
+      const now = performance.now();
+      const left = seconds - Math.floor((now - loadAt) / 1000);
+      // Give a background tab a fresh grace period when it becomes visible again.
+      const overdue = settings['refresh-overdue'] && !held && !document.hidden &&
+        left <= -10 && now - visibleSince >= 10000;
+      const suffix = held ? ' · paused' : seconds < COUNTDOWN_MIN ? '' : ' · ' + (left > 0 ? 'next in ' + left + ' s' : 'next: now');
+      const text = overdue ? 'Refresh overdue · ' + stamp : 'Updated ' + stamp + suffix;
+      label.classList.toggle('mt-overdue', overdue);
       if (label.textContent !== text) label.textContent = text;
+    };
+    const visibility = () => {
+      visibleSince = performance.now();
+      show();
+    };
+    const sync = () => {
+      const ticking = seconds >= COUNTDOWN_MIN || settings['refresh-overdue'];
+      if (ticking && !timer) timer = setInterval(show, 1000);
+      if (!ticking && timer) { clearInterval(timer); timer = 0; }
+      show();
     };
     const start = () => {
       const at = new Date(Date.now() - (performance.now() - loadAt));
       stamp = pad(at.getHours()) + ':' + pad(at.getMinutes()) + ':' + pad(at.getSeconds());
       label = own('div', { id: REFRESH_ID, title: 'Monit reloads this page every ' + seconds + (seconds === 1 ? ' second' : ' seconds') });
-      show();
+      sync();
       document.body.append(label);
       heldWatchers.add(show);
-      if (seconds >= COUNTDOWN_MIN) timer = setInterval(show, 1000);
+      settingsWatchers.add(sync);
+      document.addEventListener('visibilitychange', visibility);
     };
     const cancel = whenLoaded(at => {
       loadAt = at;
@@ -1106,6 +1126,8 @@
     return () => {
       cancel();
       heldWatchers.delete(show);
+      settingsWatchers.delete(sync);
+      document.removeEventListener('visibilitychange', visibility);
       clearInterval(timer);
       label?.remove();
     };

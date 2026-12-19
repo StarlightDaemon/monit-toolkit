@@ -79,3 +79,13 @@ Firefox 153.9.0 passed 314 synthetic-page checks. Separate clean Firefox profile
 These checks used local fixtures. They do not establish HTTPS matching, first-paint timing, authentication or live-dashboard behaviour.
 
 Chrome for Testing 158 passed the full suite twice consecutively with Node 24. The new group-order assertion failed against the previous 0.3.37 script as expected.
+
+## 0.3.39 and 0.3.40 — 2026-12-19
+
+The 0.3.39 Chrome suite passed with clipboard writes intercepted. It checked exact counts, missing and denied clipboard access, and cleanup when switching off either the summary or its copy option.
+
+Firefox 153.9.0 passed all 314 fixture checks on 0.3.40. Separate temporary Firefox profiles running Violentmonkey 2.50.0 and Tampermonkey 5.5.1 installed the script on local HTTP fixtures. Both displayed four groups with 24 checkboxes including Dark mode. The simulated clipboard received only the overview counts. On a three-second page whose reload was deliberately stopped, the warning waited through the grace period and made no request. An intentional pause stayed marked as paused beyond that deadline. Resume and the following automatic reload each produced one request.
+
+No real dashboard, native clipboard, authentication flow or HTTPS deployment was exercised.
+
+Chrome for Testing 158 passed the full 0.3.40 suite twice consecutively on Node 24, including visibility changes, timer cleanup and manual copy fallback.

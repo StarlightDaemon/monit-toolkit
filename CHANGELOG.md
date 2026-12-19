@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.40] — 2026-12-19
+
+- **Refresh overdue** is an optional warning in Refresh countdown. It waits ten seconds beyond the scheduled refresh, stays quiet while paused or hidden, and allows ten seconds after returning to a tab.
+- Tests cover the grace period, visibility, pause, short refresh intervals, timer sharing and cleanup. This completes the planned feature set.
+
 ## [0.3.39] — 2026-12-19
 
 - Added **Copy status summary**, off by default. Copy the overview counts without service names, links or log text. The browser offers manual copying if direct access fails.

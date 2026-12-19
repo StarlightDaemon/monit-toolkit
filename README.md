@@ -71,6 +71,7 @@ Choices apply at once in this tab. Other tabs at the same Monit address pick the
 | Confirm risky actions | on | Asks before Stop, Restart, Disable monitoring, and before stopping the Monit web page. |
 | Jump to actions | on | On a long page, a link at the top that scrolls to the action buttons. |
 | Refresh countdown | off | Shows when the page loaded and when Monit will next reload it. |
+| Refresh overdue | off | Warns in Refresh countdown when the visible page is 10 seconds late. |
 | Pause button | off | Holds Monit's automatic reload for up to 9 minutes. |
 | Keyboard shortcuts | off | `h` Home, `r` Runtime, `s` settings, `/` filter. |
 
@@ -124,6 +125,7 @@ The pill colours and the rest are in the [feature reference](docs/features.md). 
 
 - **Requests:** no background requests or external assets. Ending a pause reloads the current page with a GET.
 - **Reads:** only the Monit page it runs on. It never reads or touches Monit's security token.
+- **Clipboard:** **Copy counts** writes totals only when pressed. If access is blocked, a dialog lets you copy the text manually. The script never reads your clipboard.
 - **Stores**, in the browser only, per Monit address:
   - `monit-toolkit.theme.v1`: `dark` or `light`.
   - `monit-toolkit.settings.v1`: which switches are on. Each edit preserves other switches already saved by another tab.
@@ -139,8 +141,8 @@ The full account is in [docs/privacy.md](docs/privacy.md).
 <summary><b>Compatibility and testing</b></summary>
 
 - **Monit:** written against 6.1.0. The test pages carry the page structure and stylesheet that Monit 6.1.0 serves, filled with synthetic data.
-- **Browsers:** Firefox with Violentmonkey is the main target. The automated suite runs in Chrome. Both Violentmonkey and Tampermonkey passed local HTTP checks in Firefox on 0.3.38.
-- **Status:** pre-release. Every version passes the automated suite before it is published. The hands-on checks still open are listed in [docs/acceptance-checks.md](docs/acceptance-checks.md).
+- **Browsers:** Firefox with Violentmonkey is the main target. The automated suite runs in Chrome. Both Violentmonkey and Tampermonkey passed local HTTP checks in Firefox on 0.3.40.
+- **Status:** feature complete as of 0.3.40, still in pre-release. Every version passes the automated suite before it is published. The hands-on checks still open are listed in [docs/acceptance-checks.md](docs/acceptance-checks.md).
 - **Running the tests:** `node --check monit-toolkit.user.js`, then `node tests/browser.mjs`, with Node 24 and `CHROME_PATH` set to a Chrome for Testing executable. About three minutes; it never contacts a real Monit.
 
 See also the [validation log](docs/validation-log.md) and the [notes on how Monit builds its pages](docs/monit-6.1.0-rendering.md).

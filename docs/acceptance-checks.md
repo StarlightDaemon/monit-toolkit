@@ -2,6 +2,9 @@
 
 Hands-on checks on a real dashboard that the automated suite cannot do. They are still open.
 
+- With **Status summary** and **Copy status summary** on, press **Copy counts** and paste into a local text editor. Check that the totals cover the full overview even with a filter. No host or service name should appear. If clipboard access is unavailable, check the manual copy dialog.
+- With **Refresh countdown** and **Refresh overdue** on, watch a normal reload. A deliberate pause should read **paused** even past the usual refresh time. After resuming, check that the new page has a fresh timestamp.
+
 - Failing features: after using the toolkit on the live dashboard in **Firefox**, open the browser's developer console on an overview, a service page, the Runtime page and the log: it should show no line starting `Monit Toolkit:` and ending `failed`. If one appears, that feature is broken on a real page (the others keep working); note which page and the line.
 
 - Top bar in light mode (switch the theme to light): on the live dashboard in **Firefox** the bar should be about as tall as without the script (roughly 39px, about the height of the Home link's row), with **Dark mode** inside it, not cut at the top or bottom, and a visible ring when you Tab to it. Compare with dark mode, where the bar is a little taller (about 52px) by design.
@@ -54,7 +57,7 @@ Hands-on checks on a real dashboard that the automated suite cannot do. They are
 - Check the overview, service, runtime, About and log pages at desktop and narrow widths. Inspect long values, focus visibility, status colors and button placement. A browser-generated error or authentication prompt may use the browser's own presentation.
 - Follow native links and wait for a natural refresh. Verify theme persistence and form visibility without submitting a service action. Disable and reload to check rollback.
 
-Both managers passed [local HTTP checks](validation-log.md) in Firefox on 0.3.38. Page-by-page visual acceptance, HTTPS matching and authentication behaviour on a real dashboard remain open. The toolkit is released under the MIT License (see the [README](../README.md#license)).
+Both managers passed [local HTTP checks](validation-log.md) in Firefox on 0.3.40. Page-by-page visual acceptance, HTTPS matching and authentication behaviour on a real dashboard remain open. The toolkit is released under the MIT License (see the [README](../README.md#license)).
 
 The prototype documentation referenced this historical theme. [Monit theme by ManonStripes](https://gist.github.com/ManonStripes/e6c6709e5fa4a99c330371e0fdf90277)
 

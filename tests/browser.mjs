@@ -373,8 +373,8 @@ function nativeSnapshot() {
 }
 const tweakAttr = 'data-monit-toolkit-tweaks';
 // Every feature id in FEATURES order, and the two that are off by default. Every default-feature expectation below is built from these.
-const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'copy-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'pause-refresh', 'relative-times', 'service-filter', 'keyboard-shortcuts'];
-const offByDefault = ['copy-summary', 'compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'pause-refresh', 'service-filter', 'keyboard-shortcuts'];
+const featureIds = ['hide-promo', 'align-columns', 'status-pills', 'content-width', 'compact-rows', 'tab-status', 'status-summary', 'copy-summary', 'log-tail', 'confirm-actions', 'problems-only', 'row-highlight', 'pills-light', 'jump-to-actions', 'narrow-tables', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'refresh-overdue', 'pause-refresh', 'relative-times', 'service-filter', 'keyboard-shortcuts'];
+const offByDefault = ['copy-summary', 'compact-rows', 'problems-only', 'sticky-bar', 'wall-mode', 'refresh-countdown', 'refresh-overdue', 'pause-refresh', 'service-filter', 'keyboard-shortcuts'];
 const tweaksOf = ids => featureIds.filter(id => ids.includes(id)).join(' '); // Feature order, not switch order.
 const defaultIds = featureIds.filter(id => !offByDefault.includes(id));
 const defaultTweaks = tweaksOf(defaultIds);
@@ -932,7 +932,7 @@ try {
     assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-style").length'), 1, path);
   }
   // Settings panel, on its own origin so its storage starts empty.
-  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'copy-summary': false, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'pause-refresh': false, 'relative-times': true, 'service-filter': false, 'keyboard-shortcuts': false, ...rest });
+  const mapOf = (promoOn, alignOn, pillsOn, widthOn, compactOn, rest = {}) => ({ 'hide-promo': promoOn, 'align-columns': alignOn, 'status-pills': pillsOn, 'content-width': widthOn, 'compact-rows': compactOn, 'tab-status': true, 'status-summary': true, 'copy-summary': false, 'log-tail': true, 'confirm-actions': true, 'problems-only': false, 'row-highlight': true, 'pills-light': true, 'jump-to-actions': true, 'narrow-tables': true, 'sticky-bar': false, 'wall-mode': false, 'refresh-countdown': false, 'refresh-overdue': false, 'pause-refresh': false, 'relative-times': true, 'service-filter': false, 'keyboard-shortcuts': false, ...rest });
   await visit('/', settingsOrigin);
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
@@ -941,7 +941,7 @@ try {
     'Look': ['theme', 'hide-promo', 'status-pills', 'row-highlight', 'pills-light'],
     'Layout': ['align-columns', 'content-width', 'compact-rows', 'narrow-tables', 'sticky-bar', 'wall-mode'],
     'Overview': ['tab-status', 'status-summary', 'copy-summary', 'problems-only', 'relative-times', 'service-filter'],
-    'Actions and tools': ['log-tail', 'confirm-actions', 'jump-to-actions', 'refresh-countdown', 'pause-refresh', 'keyboard-shortcuts'],
+    'Actions and tools': ['log-tail', 'confirm-actions', 'jump-to-actions', 'refresh-countdown', 'refresh-overdue', 'pause-refresh', 'keyboard-shortcuts'],
   };
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#monit-toolkit-panel fieldset'), group =>
     [group.querySelector('legend').textContent, Array.from(group.querySelectorAll('input'), i => i.dataset.setting)])`),
@@ -2448,6 +2448,17 @@ try {
     await delay(2300); // Two more ticks.
     assert.equal(await labelText(), 'Updated ' + now.stamp + ' \u00b7 next: now', 'never negative, however late');
     assert.equal(await metaIntact('/'), true);
+    await setFeature('refresh-overdue', true);
+    assert.equal(await labelText(), 'Refresh overdue · ' + now.stamp);
+    assert.equal(await timers(), 1, 'the warning shares the countdown timer');
+    await evaluate('Object.defineProperty(document, "hidden", {configurable:true, value:true}); document.dispatchEvent(new Event("visibilitychange"))');
+    assert.match(await labelText(), /next: now$/);
+    await evaluate('delete document.hidden; document.dispatchEvent(new Event("visibilitychange"))');
+    assert.match(await labelText(), /next: now$/, 'grace after returning to the tab');
+    await skewBy(11000);
+    await until('document.querySelector("#monit-toolkit-refresh").classList.contains("mt-overdue")');
+    await setFeature('refresh-overdue', false);
+    assert.match(await labelText(), /next: now$/, 'warning clears when disabled');
     // Switched off: the label and the timer are gone at once and stay gone; the switch is stored.
     await setFeature('refresh-countdown', false);
     assert.equal(await labelText(), null, 'label removed');
@@ -2569,6 +2580,17 @@ try {
       } else if (expected === 'short') {
         assert.match(text, /^Updated 14:03:\d\d$/, what + ': only the time');
         assert.equal(await timers(), 0, what + ': no timer for a short interval');
+        if (path === '/rc-5') {
+          await setFeature('refresh-overdue', true);
+          assert.equal(await timers(), 1);
+          await skewBy(6000);
+          assert.equal(await labelText(), text, 'no early warning');
+          await skewBy(10000);
+          await until('document.querySelector("#monit-toolkit-refresh").textContent.startsWith("Refresh overdue")');
+          await setFeature('refresh-overdue', false);
+          assert.equal(await labelText(), text);
+          assert.equal(await timers(), 0);
+        }
       } else {
         assert.match(text, /^Updated 14:03:\d\d \u00b7 next in \d+ s$/, what);
         assert.ok(Number(interval(text)) >= (expected === 'ten' ? 9 : 59) && Number(interval(text)) <= (expected === 'ten' ? 10 : 60), what + ': ' + text);
@@ -3051,6 +3073,9 @@ try {
     await setFeature('refresh-countdown', true);
     await waitUntil(async () => (await labelText()) !== null, 'the label');
     assert.equal(await evaluate('/paused$/.test(document.querySelector("#monit-toolkit-refresh").textContent)'), true, 'a label switched on during a hold says paused');
+    await setFeature('refresh-overdue', true);
+    assert.match(await labelText(), /paused$/, 'a hold takes priority over overdue warnings');
+    await setFeature('refresh-overdue', false);
     // Resume brings the counting back (a reloaded page, so the full interval).
     await mark();
     await evaluate('document.querySelector("#monit-toolkit-pause").click()');
