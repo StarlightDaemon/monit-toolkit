@@ -240,7 +240,9 @@ const allowedOrigins = new Set([origin, settingsOrigin, failOrigin, ...otherOrig
 function command(method, params = {}, session = sessionId) {
   const id = ++nextId;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    // Preserve the requesting test's stack across the asynchronous DevTools pipe.
+    const error = new Error(method);
+    pending.set(id, { resolve, reject, error });
     chrome.stdio[3].write(JSON.stringify({ id, sessionId: session, method, params }) + '\0');
   });
 }
@@ -295,8 +297,10 @@ chrome.stdio[4].on('data', chunk => {
     const call = pending.get(message.id);
     if (call) {
       pending.delete(message.id);
-      if (message.error) call.reject(Error(message.error.message));
-      else call.resolve(message.result);
+      if (message.error) {
+        call.error.message += ': ' + message.error.message;
+        call.reject(call.error);
+      } else call.resolve(message.result);
     } else if (message.method === 'Fetch.requestPaused') {
       respond(message.params).catch(error => failures.push(error.message));
     } else if (message.method === 'Page.javascriptDialogOpening') {
@@ -2553,7 +2557,15 @@ try {
     const enabled = () => waitUntil(async () => (await state())?.disabled === false, 'the button to be enabled');
     // The page has been reloaded (the marker set on the old page is gone) and has loaded.
     const mark = () => evaluate('window.oldPage = true');
-    const reloaded = () => waitUntil(() => evaluate('window.oldPage === undefined && window.fixtureReady && document.readyState === "complete"'), 'the reload');
+    const reloaded = () => waitUntil(async () => {
+      try {
+        return await evaluate('window.oldPage === undefined && window.fixtureReady && document.readyState === "complete"');
+      } catch (error) {
+        // Only this read-only poll may race the destruction of the old document.
+        if (error.message === 'Runtime.evaluate: Inspected target navigated or closed') return false;
+        throw error;
+      }
+    }, 'the reload');
     const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
     const boxOf = selector => evaluate('(() => { const e = document.querySelector(' + JSON.stringify(selector) + '); if (!e) return null; const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })()');
     const setView = async (width, height) => {
@@ -2577,7 +2589,9 @@ try {
     assert.equal((await earlyState()).tweaks.includes('pause-refresh'), false);
     assert.equal(await evaluate('document.querySelector("#monit-toolkit-pause, #monit-toolkit-pause-note")'), null, 'no button by default');
     const offHits = hits('/pr-2');
+    await mark();
     await waitUntil(() => hits('/pr-2') >= offHits + 1, 'Monit\'s own reload of the 2-second page');
+    await reloaded(); // A request alone does not mean the new document is ready.
 
     // On, not pressed: the button is there, disabled until the page has loaded (its image is held back), enabled after, and Monit still reloads.
     await seed(['pause-refresh']);
@@ -2605,7 +2619,9 @@ try {
     await enabled();
     const loaded2 = hits('/pr-2');
     assert.ok(loaded2 > before2);
+    await mark();
     await waitUntil(() => hits('/pr-2') > loaded2, 'Monit\'s own reload with the button shown');
+    await reloaded(); // A request alone does not mean the new document is ready.
 
     // Pressed (a real click): Monit's reload is cancelled for at least four intervals; the text counts down; the tag is untouched.
     await visitPause('/pr-2'); // (Not with a fragment: Chrome's refresh to a fragment address is a same-document navigation and never reloads.)
@@ -2643,7 +2659,9 @@ try {
     assert.deepEqual(await state(), { text: 'Pause', pressed: 'false', disabled: false, title: (await state()).title }, 'a reloaded page is not paused');
     assert.equal(await noteText(), null);
     assert.deepEqual(await counters(), [0, 1], 'the unpaused page has its one timeout');
+    await mark();
     await waitUntil(() => hits('/pr-2') > afterResume, 'the reloaded page reloads on schedule again');
+    await reloaded(); // A request alone does not mean the new document is ready.
 
     // A fragment on the address is left out of the reload.
     await visitPause('/pr-300#top');
