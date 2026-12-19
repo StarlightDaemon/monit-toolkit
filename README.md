@@ -57,7 +57,7 @@ Choices apply at once and are stored per Monit address.
 
 | Switch | Default | |
 |---|---|---|
-| Status in tab title | on | The number of services that are not OK, in the browser tab. |
+| Status in tab title | on | Counts problems on the overview and flags red, orange or yellow service status in the tab. |
 | Status summary | on | One line counting the services in each state, with links to those that need attention. |
 | Relative times | on | Adds a note such as "3 min ago" after dates. |
 | Problems only | off | Hides services that are OK. |

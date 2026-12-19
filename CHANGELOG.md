@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.34] — 2026-12-19
+
+- Service tabs now show `(not OK)` for yellow status text, matching the overview. The browser suite checks a yellow-only service beside the red, orange and healthy variants.
+
 ## [0.3.33] — 2026-12-12
 
 - **The script no longer reads the predecessor's theme key.** A theme saved only under that older key is no longer picked up: choose it once more with the **Dark mode** button. The reason is that nobody else has installed this script or its predecessor, so there is no saved choice to carry over, and no backwards compatibility is kept until the script is declared publicly in use. The current keys are unchanged (`monit-toolkit.theme.v1`, `monit-toolkit.settings.v1`, `monit-toolkit.filter.v1`).

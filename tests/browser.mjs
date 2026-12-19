@@ -161,6 +161,7 @@ variant('/many', [[redSpan, redSpan + ' | <span class="orange-text">Changed</spa
 variant('/svc-ok', [["<span class='orange-text'>Changed</span> | <span class='red-text'>Resource limit matched</span>", okSpan]]);
 variant('/svc-red', [["<span class='orange-text'>Changed</span> | ", '']]);
 variant('/svc-orange', [[" | <span class='red-text'>Resource limit matched</span>", '']]);
+variant('/svc-yellow', [["<span class='orange-text'>Changed</span> | " + redSpan, "<span class='yellow-text'>Changed</span>"]]);
 variant('/other', [[blueSpan, '<span>Waiting</span>']]);
 // narrow-tables: wide variants. Extra unbreakable columns on the Process and Program tables (the first, System, still fits), and a fixed-width
 // block in a service row (the dark theme lets text wrap anywhere, so only a box with a width forces a wide cell in both themes). The
@@ -1412,7 +1413,8 @@ try {
   for (const [path, expected] of [
     ['/all-ok', monitTitle], ['/mixed', '(1 not OK) ' + monitTitle], ['/many', '(3 not OK) ' + monitTitle],
     ['/svc-ok', 'sample-worker · ' + monitTitle], ['/svc-red', '(not OK) sample-worker · ' + monitTitle],
-    ['/svc-orange', '(not OK) sample-worker · ' + monitTitle], ['/runtime-empty', monitTitle],
+    ['/svc-orange', '(not OK) sample-worker · ' + monitTitle], ['/svc-yellow', '(not OK) sample-worker · ' + monitTitle],
+    ['/runtime-empty', monitTitle],
   ]) {
     await visit(path, settingsOrigin);
     assert.equal(await title(), expected, path);

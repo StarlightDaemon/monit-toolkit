@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.33
+// @version      0.3.34
 // @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
@@ -21,7 +21,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.33';
+  const VERSION = '0.3.34';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -912,7 +912,7 @@
       const crumb = nav.querySelectorAll('tr > td:first-child a')[1]?.textContent.trim();
       if (crumb) {
         const status = Array.from(document.querySelectorAll('#status-table tr')).find(r => r.cells[0]?.textContent.trim() === 'Status');
-        const bad = status?.cells[1]?.querySelector('span.red-text, span.orange-text');
+        const bad = status?.cells[1]?.querySelector('span.red-text, span.orange-text, span.yellow-text');
         title = (bad ? '(not OK) ' : '') + crumb + ' \u00b7 ' + original;
       }
     }

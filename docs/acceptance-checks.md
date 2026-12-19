@@ -38,7 +38,7 @@ Hands-on checks on a real dashboard that the automated suite cannot do. They are
 
 - On the live overview, confirm the summary line's counts match the table, including any not-monitored services, that it looks quiet under the banner in dark and light mode, and that the failing services' names link to the right pages.
 
-- With a service really failing on the live dashboard, confirm the tab shows the right count (`(1 not OK) Monit: <host>`) and the service page's tab starts with its name, and that once it recovers the title goes back to Monit's own after the next automatic reload.
+- With a service really failing on the live dashboard, confirm the tab shows the right count (`(1 not OK) Monit: <host>`) and the service tab starts with `(not OK) ` followed by its name. After recovery and a reload, the service name stays and the warning disappears. The overview returns to Monit's title when all services are healthy.
 
 - Switch on **Compact rows** on the live dashboard in dark and light mode. Confirm rows are still comfortable to click, nothing is clipped, and the stacked overview tables are still clearly separate. The test fixture's padding values come from the source review, not from a live page. On the service page in light mode the status table should look exactly as Monit draws it (the 3px rule is dark-only); in dark mode it should be slightly tighter than without the feature.
 - At your usual window size on the live dashboard, confirm the tables look centred and comfortably wide, and that wide program output on a service page still reads well. `--mt-content-width` is the value to change if 1400px feels too narrow or too wide.
