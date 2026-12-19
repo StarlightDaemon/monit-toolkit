@@ -54,7 +54,7 @@ Hands-on checks on a real dashboard that the automated suite cannot do. They are
 - Check the overview, service, runtime, About and log pages at desktop and narrow widths. Inspect long values, focus visibility, status colors and button placement. A browser-generated error or authentication prompt may use the browser's own presentation.
 - Follow native links and wait for a natural refresh. Verify theme persistence and form visibility without submitting a service action. Disable and reload to check rollback.
 
-The Firefox result covers overall execution. Page-by-page visual acceptance, authentication behavior and Tampermonkey compatibility remain open. The toolkit is released under the MIT License (see the [README](../README.md#license)).
+Both managers passed [local HTTP checks](validation-log.md) in Firefox on 0.3.38. Page-by-page visual acceptance, HTTPS matching and authentication behaviour on a real dashboard remain open. The toolkit is released under the MIT License (see the [README](../README.md#license)).
 
 The prototype documentation referenced this historical theme. [Monit theme by ManonStripes](https://gist.github.com/ManonStripes/e6c6709e5fa4a99c330371e0fdf90277)
 

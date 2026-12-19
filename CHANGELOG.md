@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.38] — 2026-12-19
+
+- The settings panel groups the existing controls under Look, Layout, Overview, and Actions and tools. The README follows the same keyboard order. Saved choices and defaults are unchanged.
+- Browser tests check each group label, switch order and initial state.
+
 ## [0.3.37] — 2026-12-19
 
 - Narrow-window tables now reserves space beside footer links for the settings button. The browser suite checks wrapped links in both themes at phone widths.

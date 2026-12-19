@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.37
+// @version      0.3.38
 // @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
@@ -21,7 +21,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.37';
+  const VERSION = '0.3.38';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -48,27 +48,27 @@
   // A feature that runs script has `run({ nav, switchFeature, loaded })` (loaded: the page is just loading, not a switch pressed in the panel), which returns its cleanup function. It starts in the ready phase
   // on a recognised page when the feature is on, and its cleanup runs when the feature is switched off.
   const FEATURES = [
-    { id: 'hide-promo', label: 'Hide M/Monit promotion', hint: 'Blanks the centre of the top bar.', on: true },
-    { id: 'align-columns', label: 'Align Status columns', hint: 'Gives every overview table the same first-column width.', on: true },
-    { id: 'status-pills', label: 'Status pills', hint: 'Draws status words as small coloured pills.', on: true },
-    { id: 'content-width', label: 'Limit content width', hint: 'Caps tables at a comfortable width on very wide screens.', on: true },
-    { id: 'compact-rows', label: 'Compact rows', hint: 'Tighter rows, to fit more on screen.', on: false },
-    { id: 'tab-status', label: 'Status in tab title', hint: 'Shows how many services are not OK in the browser tab.', on: true, run: ctx => tabStatus(ctx) },
-    { id: 'status-summary', label: 'Status summary', hint: 'One line under the banner with the count of services in each state.', on: true, run: () => statusSummary() },
-    { id: 'log-tail', label: 'Log opens at newest', hint: 'Scrolls the log view to its last lines.', on: true, run: () => logTail() },
-    { id: 'confirm-actions', label: 'Confirm risky actions', hint: 'Asks before Stop, Restart, Disable monitoring or stopping the Monit web page.', on: true, run: ctx => confirmActions(ctx) },
-    { id: 'problems-only', label: 'Problems only', hint: 'Hides services that are OK.', on: false, run: ctx => problemsOnly(ctx) },
-    { id: 'row-highlight', label: 'Row highlight', hint: 'Tints the overview row under the pointer or keyboard focus.', on: true },
-    { id: 'pills-light', label: 'Readable pills in light mode', hint: 'Darker status colours for pills on the light page.', on: true },
-    { id: 'jump-to-actions', label: 'Jump to actions', hint: 'On long pages, a link at the top that scrolls to the action buttons.', on: true, run: () => jumpToActions() },
-    { id: 'narrow-tables', label: 'Narrow-window tables', hint: 'On a narrow window, a wide table scrolls sideways on its own.', on: true },
-    { id: 'sticky-bar', label: 'Sticky top bar', hint: 'Keeps the top bar in view while scrolling.', on: false },
-    { id: 'wall-mode', label: 'Wall display mode', hint: 'On the overview, hides the bars and enlarges the text. Escape leaves it.', on: false, run: ctx => wallMode(ctx) },
-    { id: 'refresh-countdown', label: 'Refresh countdown', hint: 'Shows when the page was loaded and when it will next reload.', on: false, run: () => refreshCountdown() },
-    { id: 'pause-refresh', label: 'Pause button', hint: 'Adds a button that holds Monit\'s automatic reload for up to 9 minutes.', on: false, run: () => pauseRefresh() },
-    { id: 'relative-times', label: 'Relative times', hint: 'Adds "3 min ago" after dates. Assumes this browser and the Monit host share a time zone.', on: true, run: () => relativeTimes() },
-    { id: 'service-filter', label: 'Service filter', hint: 'A box on the overview that hides services whose names do not match.', on: false, run: ctx => serviceFilter(ctx) },
-    { id: 'keyboard-shortcuts', label: 'Keyboard shortcuts', hint: 'h Home, r Runtime, s settings, / filter.', on: false, run: ctx => keyboardShortcuts(ctx) },
+    { id: 'hide-promo', group: 'Look', label: 'Hide M/Monit promotion', hint: 'Blanks the centre of the top bar.', on: true },
+    { id: 'align-columns', group: 'Layout', label: 'Align Status columns', hint: 'Gives every overview table the same first-column width.', on: true },
+    { id: 'status-pills', group: 'Look', label: 'Status pills', hint: 'Draws status words as small coloured pills.', on: true },
+    { id: 'content-width', group: 'Layout', label: 'Limit content width', hint: 'Caps tables at a comfortable width on very wide screens.', on: true },
+    { id: 'compact-rows', group: 'Layout', label: 'Compact rows', hint: 'Tighter rows, to fit more on screen.', on: false },
+    { id: 'tab-status', group: 'Overview', label: 'Status in tab title', hint: 'Shows how many services are not OK in the browser tab.', on: true, run: ctx => tabStatus(ctx) },
+    { id: 'status-summary', group: 'Overview', label: 'Status summary', hint: 'One line under the banner with the count of services in each state.', on: true, run: () => statusSummary() },
+    { id: 'log-tail', group: 'Actions and tools', label: 'Log opens at newest', hint: 'Scrolls the log view to its last lines.', on: true, run: () => logTail() },
+    { id: 'confirm-actions', group: 'Actions and tools', label: 'Confirm risky actions', hint: 'Asks before Stop, Restart, Disable monitoring or stopping the Monit web page.', on: true, run: ctx => confirmActions(ctx) },
+    { id: 'problems-only', group: 'Overview', label: 'Problems only', hint: 'Hides services that are OK.', on: false, run: ctx => problemsOnly(ctx) },
+    { id: 'row-highlight', group: 'Look', label: 'Row highlight', hint: 'Tints the overview row under the pointer or keyboard focus.', on: true },
+    { id: 'pills-light', group: 'Look', label: 'Readable pills in light mode', hint: 'Darker status colours for pills on the light page.', on: true },
+    { id: 'jump-to-actions', group: 'Actions and tools', label: 'Jump to actions', hint: 'On long pages, a link at the top that scrolls to the action buttons.', on: true, run: () => jumpToActions() },
+    { id: 'narrow-tables', group: 'Layout', label: 'Narrow-window tables', hint: 'On a narrow window, a wide table scrolls sideways on its own.', on: true },
+    { id: 'sticky-bar', group: 'Layout', label: 'Sticky top bar', hint: 'Keeps the top bar in view while scrolling.', on: false },
+    { id: 'wall-mode', group: 'Layout', label: 'Wall display mode', hint: 'On the overview, hides the bars and enlarges the text. Escape leaves it.', on: false, run: ctx => wallMode(ctx) },
+    { id: 'refresh-countdown', group: 'Actions and tools', label: 'Refresh countdown', hint: 'Shows when the page was loaded and when it will next reload.', on: false, run: () => refreshCountdown() },
+    { id: 'pause-refresh', group: 'Actions and tools', label: 'Pause button', hint: 'Adds a button that holds Monit\'s automatic reload for up to 9 minutes.', on: false, run: () => pauseRefresh() },
+    { id: 'relative-times', group: 'Overview', label: 'Relative times', hint: 'Adds "3 min ago" after dates. Assumes this browser and the Monit host share a time zone.', on: true, run: () => relativeTimes() },
+    { id: 'service-filter', group: 'Overview', label: 'Service filter', hint: 'A box on the overview that hides services whose names do not match.', on: false, run: ctx => serviceFilter(ctx) },
+    { id: 'keyboard-shortcuts', group: 'Actions and tools', label: 'Keyboard shortcuts', hint: 'h Home, r Runtime, s settings, / filter.', on: false, run: ctx => keyboardShortcuts(ctx) },
   ];
 
   // Early phase. Guards that need no DOM: fail closed in a frame or on a non-HTML response.
@@ -421,6 +421,8 @@
     #${PANEL_ID}[hidden] { display: none; }
     #${PANEL_ID} .mt-title { margin-bottom: 4px; font-size: 14px; }
     #${PANEL_ID} .mt-title span { margin-left: 6px; font-weight: 400; opacity: .75; }
+    #${PANEL_ID} fieldset { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; border-top: 1px solid #68788a; }
+    #${PANEL_ID} legend { padding: 0 8px 0 0; color: inherit; font-weight: 700; }
     #${PANEL_ID} label { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; cursor: pointer; }
     #${PANEL_ID} input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 2px 0 0; }
     #${PANEL_ID} .mt-name { display: block; font-weight: 600; }
@@ -1259,12 +1261,19 @@
         make('span', { className: 'mt-hint', textContent: hint })));
     };
     const themeRow = row('theme', 'Dark mode', 'The same switch as the button in the top bar.');
-    const featureRows = FEATURES.map(f => row(f.id, f.label, f.hint));
+    // Group the controls without changing feature startup or cleanup order.
+    const groups = new Map([['Look', [themeRow]]]);
+    for (const { group, id, label, hint } of FEATURES) {
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(row(id, label, hint));
+    }
+    const sections = Array.from(groups, ([name, rows]) =>
+      make('fieldset', {}, make('legend', { textContent: name }), ...rows));
     const reset = make('button', { type: 'button', textContent: 'Reset to defaults' });
     const panel = make('div', { id: PANEL_ID, hidden: true },
       make('div', { className: 'mt-title' }, make('strong', { textContent: 'Monit Toolkit' }),
         make('span', { className: 'mt-version', textContent: VERSION })),
-      themeRow, ...featureRows, reset);
+      ...sections, reset);
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Monit Toolkit settings');
     const box = setting => panel.querySelector('input[data-setting="' + setting + '"]');

@@ -2,6 +2,17 @@
 
 The full detail behind the short feature list in the [README](../README.md): what each switch does, what it reads and changes, and the CSS variables you can edit.
 
+## Settings panel
+
+The gear opens four groups. Tab moves through the switches in the order shown in the README. Each group has a label that screen readers can announce. **Reset to defaults** applies to all four groups.
+
+| Group | Controls |
+|---|---|
+| Look | Theme, promotion, status colours and row highlighting |
+| Layout | Table alignment, width, spacing, narrow windows, sticky bar and wall display |
+| Overview | Tab status, summary, problem rows, relative times and service filter |
+| Actions and tools | Log scrolling, confirmations, jump link, refresh controls and shortcuts |
+
 ## Colours and sizes
 
 Edit the centralized `--md-*` CSS variables in the userscript manager, then save and reload. The dark palette includes:

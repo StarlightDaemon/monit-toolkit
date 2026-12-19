@@ -25,7 +25,7 @@ The script runs on any address with port 2812. It does not update itself yet: in
 ## Use
 
 - **Dark mode** button in Monit's top bar: switches between dark (the default) and Monit's own light colours.
-- **Gear** button, bottom right: one checkbox per feature, and **Reset to defaults**.
+- **Gear** button, bottom right: switches grouped under the four headings below, followed by **Reset to defaults**.
 
 Choices apply at once in this tab. Other tabs at the same Monit address pick them up on reload.
 
@@ -36,10 +36,10 @@ Choices apply at once in this tab. Other tabs at the same Monit address pick the
 | Switch | Default | |
 |---|---|---|
 | Dark mode | on | Applied before the page is drawn, so Monit's automatic refresh does not flash white. |
-| Status pills | on | Status words such as OK or Failed become coloured pills. |
-| Readable pills in light mode | on | Darker status colours where Monit's own are faint on white. |
-| Row highlight | on | Tints the overview row under the pointer or keyboard focus. |
 | Hide M/Monit promotion | on | Blanks the promotion text in the top bar. |
+| Status pills | on | Status words such as OK or Failed become coloured pills. |
+| Row highlight | on | Tints the overview row under the pointer or keyboard focus. |
+| Readable pills in light mode | on | Darker status colours where Monit's own are faint on white. |
 
 **Layout**
 
@@ -47,8 +47,8 @@ Choices apply at once in this tab. Other tabs at the same Monit address pick the
 |---|---|---|
 | Align Status columns | on | The same first-column width in every overview table. |
 | Limit content width | on | Caps tables at 1400px. |
-| Narrow-window tables | on | Wide tables scroll independently. Footer links stay clear of the settings button. |
 | Compact rows | off | Tighter rows. |
+| Narrow-window tables | on | Wide tables scroll independently. Footer links stay clear of the settings button. |
 | Sticky top bar | off | The top bar stays in view while scrolling. |
 | Wall display mode | off | On the overview, hides the bars and enlarges the text. Escape leaves it. |
 
@@ -58,17 +58,17 @@ Choices apply at once in this tab. Other tabs at the same Monit address pick the
 |---|---|---|
 | Status in tab title | on | Counts problems on the overview and flags red, orange or yellow service status in the tab. |
 | Status summary | on | One line counting the services in each state, with links to those that need attention. |
-| Relative times | on | Adds a note such as "3 min ago" after dates. |
 | Problems only | off | Hides services that are OK. |
+| Relative times | on | Adds a note such as "3 min ago" after dates. |
 | Service filter | off | A search box that hides services whose names do not match. |
 
 **Actions and tools**
 
 | Switch | Default | |
 |---|---|---|
+| Log opens at newest | on | Scrolls to the last displayed line and warns near the 1 MiB limit. |
 | Confirm risky actions | on | Asks before Stop, Restart, Disable monitoring, and before stopping the Monit web page. |
 | Jump to actions | on | On a long page, a link at the top that scrolls to the action buttons. |
-| Log opens at newest | on | Scrolls to the last displayed line and warns near the 1 MiB limit. |
 | Refresh countdown | off | Shows when the page loaded and when Monit will next reload it. |
 | Pause button | off | Holds Monit's automatic reload for up to 9 minutes. |
 | Keyboard shortcuts | off | `h` Home, `r` Runtime, `s` settings, `/` filter. |
@@ -138,7 +138,7 @@ The full account is in [docs/privacy.md](docs/privacy.md).
 <summary><b>Compatibility and testing</b></summary>
 
 - **Monit:** written against 6.1.0. The test pages carry the page structure and stylesheet that Monit 6.1.0 serves, filled with synthetic data.
-- **Browsers:** Firefox with Violentmonkey is the main target. The automated suite runs in Chrome.
+- **Browsers:** Firefox with Violentmonkey is the main target. The automated suite runs in Chrome. Both Violentmonkey and Tampermonkey passed local HTTP checks in Firefox on 0.3.38.
 - **Status:** pre-release. Every version passes the automated suite before it is published. The hands-on checks still open are listed in [docs/acceptance-checks.md](docs/acceptance-checks.md).
 - **Running the tests:** `node --check monit-toolkit.user.js`, then `node tests/browser.mjs`, with Node 24 and `CHROME_PATH` set to a Chrome for Testing executable. About three minutes; it never contacts a real Monit.
 

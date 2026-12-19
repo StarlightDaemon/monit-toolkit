@@ -937,7 +937,18 @@ try {
   assert.deepEqual(await earlyState(), none); // Fresh origin.
   assert.equal(await stored(settingsKey), null); // Nothing written until a switch is used.
   assert.equal(await panelClosed(), true);
-  assert.equal(await evaluate('Array.from(document.querySelectorAll("#monit-toolkit-panel input")).map(i => i.type + i.checked).join()'), ['theme', ...featureIds].map(id => 'checkbox' + !offByDefault.includes(id)).join()); // The Dark mode box, then the features in order; compact rows and Problems only are off by default.
+  const panelGroups = {
+    'Look': ['theme', 'hide-promo', 'status-pills', 'row-highlight', 'pills-light'],
+    'Layout': ['align-columns', 'content-width', 'compact-rows', 'narrow-tables', 'sticky-bar', 'wall-mode'],
+    'Overview': ['tab-status', 'status-summary', 'problems-only', 'relative-times', 'service-filter'],
+    'Actions and tools': ['log-tail', 'confirm-actions', 'jump-to-actions', 'refresh-countdown', 'pause-refresh', 'keyboard-shortcuts'],
+  };
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#monit-toolkit-panel fieldset'), group =>
+    [group.querySelector('legend').textContent, Array.from(group.querySelectorAll('input'), i => i.dataset.setting)])`),
+    Object.entries(panelGroups), 'settings have named groups in keyboard order');
+  assert.deepEqual(Object.values(panelGroups).flat().sort(), ['theme', ...featureIds].sort());
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#monit-toolkit-panel input'), i => i.checked)`),
+    Object.values(panelGroups).flat().map(id => !offByDefault.includes(id)));
   assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-panel label > input[type=checkbox]").length'), featureIds.length + 1); // Dark mode and every feature.
   assert.equal(await evaluate('document.documentElement.getAttribute(' + JSON.stringify(tweakAttr) + ').includes("compact-rows")'), false); // Not in the defaults.
   assert.equal(await evaluate('document.querySelector("#monit-toolkit-panel button").type + document.querySelector("#monit-toolkit-panel button").textContent'), 'buttonReset to defaults');
