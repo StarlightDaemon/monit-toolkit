@@ -5,12 +5,11 @@
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Monit](https://img.shields.io/badge/Monit-6.1.0-informational)](https://mmonit.com/monit/)
 ![dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
-![network requests](https://img.shields.io/badge/network_requests-none-brightgreen)
 ![@grant](https://img.shields.io/badge/%40grant-none-brightgreen)
 
 A userscript for the built-in web page of [Monit](https://mmonit.com/monit/) 6.1.0: a dark theme, clearer status colours and a set of small tools, each with its own on/off switch.
 
-It only changes what the browser shows. It makes no requests of its own and never changes or submits Monit's forms.
+The script runs locally and never changes or submits Monit's forms. The optional Pause button reloads the current page when a hold ends.
 
 ## Install
 
@@ -122,7 +121,7 @@ The pill colours and the rest are in the [feature reference](docs/features.md). 
 <details>
 <summary><b>Privacy, storage and uninstall</b></summary>
 
-- **Requests:** none of its own, and nothing loaded from anywhere. The one exception is the Pause button: after a hold it reloads the page, the same request Monit's own refresh would have made.
+- **Requests:** no background requests or external assets. Ending a pause reloads the current page with a GET.
 - **Reads:** only the Monit page it runs on. It never reads or touches Monit's security token.
 - **Stores**, in the browser only, per Monit address:
   - `monit-toolkit.theme.v1`: `dark` or `light`.

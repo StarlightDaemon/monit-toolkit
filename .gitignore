@@ -6,3 +6,15 @@ node_modules/
 audit-reports/
 .raiden/state/AUDIT_LOG.md
 .raiden/state/last-audit.md
+
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+id_rsa
+id_ed25519
+credentials.json
+service-account*.json
