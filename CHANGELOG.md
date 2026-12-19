@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.36] — 2026-12-19
+
+- The log notice now warns that newer lines may be missing. The displayed byte count alone cannot establish truncation. Tests check the wording at the warning threshold and at 1 MiB.
+
 ## [0.3.35] — 2026-12-19
 
 - Saving a switch now preserves unrelated changes and resets already saved in other tabs. Browser tests simulate both cases and check the next load.

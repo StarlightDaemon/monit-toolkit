@@ -69,7 +69,7 @@ Choices apply at once in this tab. Other tabs at the same Monit address pick the
 |---|---|---|
 | Confirm risky actions | on | Asks before Stop, Restart, Disable monitoring, and before stopping the Monit web page. |
 | Jump to actions | on | On a long page, a link at the top that scrolls to the action buttons. |
-| Log opens at newest | on | The log view opens scrolled to its last lines. |
+| Log opens at newest | on | Scrolls to the last displayed line and warns near the 1 MiB limit. |
 | Refresh countdown | off | Shows when the page loaded and when Monit will next reload it. |
 | Pause button | off | Holds Monit's automatic reload for up to 9 minutes. |
 | Keyboard shortcuts | off | `h` Home, `r` Runtime, `s` settings, `/` filter. |
@@ -82,7 +82,7 @@ Full detail on every switch: [feature reference](docs/features.md).
 - **Relative times** assumes the browser and the Monit host share a time zone. Monit prints its host's local time with no zone, so if they differ every age is wrong by the difference.
 - **Pause button** holds a page for at most 9 minutes from its load, not from the press, and then reloads it. Monit checks its action buttons against a cookie that lasts ten minutes, so a page held longer would show buttons Monit refuses.
 - **Confirm risky actions** uses the browser's own OK/Cancel dialog. Cancel sends nothing. OK lets the browser send Monit's form unchanged.
-- **Log opens at newest**: Monit puts only the first 1 MiB of a log file on the page. When the log is that large, a notice says the newest lines are not shown.
+- **Log opens at newest**: Monit puts only the first 1 MiB of a log file on the page. At 1,040,000 bytes of displayed text, a notice warns that newer lines may be missing.
 - **Problems only** keeps a service visible while an action is pending on it, even if its status is OK.
 - **Keyboard shortcuts** work while you are not typing text and are ignored with Ctrl, Alt or Meta held. `r` works only on the overview, where Monit shows its Runtime link. There is no key for the log, because Monit reaches it by submitting a form. Escape works without the switch: it closes the settings panel, clears the filter box and leaves wall display mode.
 - **First visit**: the page can flash white once on an address the script has not seen before. A browser that blocks storage can flash on every refresh.

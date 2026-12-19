@@ -1547,7 +1547,8 @@ try {
   await visit('/log-1m', settingsOrigin);
   await atEnd('1 MiB');
   assert.equal(await evaluate('document.querySelectorAll("#monit-toolkit-log-notice").length'), 1);
-  assert.equal(await evaluate(notice + '.textContent'), 'Monit shows only the first 1 MiB of this log, so the newest lines are not on this page.');
+  const logWarning = 'Monit shows up to the first 1 MiB of this log. Newer lines may be missing.';
+  assert.equal(await evaluate(notice + '.textContent'), logWarning);
   assert.equal(await evaluate(notice + '.tagName + ' + notice + '.hasAttribute("data-monit-toolkit") + (' + notice + '.nextElementSibling === document.querySelector("form"))'), 'Ptruetrue');
   assert.equal(await evaluate('document.querySelector("textarea").value === window.logBefore && window.logBefore.length'), 1048576);
   assert.equal(await evaluate('window.nativeBefore === (' + nativeSnapshot + ')()'), true);
@@ -1563,7 +1564,7 @@ try {
   // The threshold counts bytes: exactly 1,040,000 bytes shows the notice, one byte fewer does not, and multi-byte text counts as bytes.
   for (const [path, shown] of [['/log-edge', true], ['/log-below', false], ['/log-utf8', true], ['/log-utf8-below', false]]) {
     await visit(path, settingsOrigin);
-    assert.equal(await evaluate(notice + ' !== null'), shown, path);
+    assert.equal(await evaluate(notice + '?.textContent ?? null'), shown ? logWarning : null, path);
     await atEnd(path);
   }
   // A log page without a text area (logging off): nothing happens, no error.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.35
+// @version      0.3.36
 // @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
@@ -21,7 +21,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.35';
+  const VERSION = '0.3.36';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -509,7 +509,7 @@
     html[${ATTR}="dark"] #${FILTER_ID} { color: var(--md-text); font-family: var(--md-font); }
     html[${ATTR}="dark"] #${FILTER_ID} input { background: var(--md-raised); color: var(--md-text); border-color: var(--md-border); }
     html[${ATTR}="dark"] #${FILTER_ID} .mt-count { color: var(--md-muted); }
-    /* log-tail: the notice above Monit's form when the log has reached Monit's 1 MiB limit. */
+    /* log-tail: the notice above Monit's form when the displayed text approaches Monit's 1 MiB limit. */
     #${LOG_NOTICE_ID} {
       margin: 8px auto;
       padding: 0 12px;
@@ -887,14 +887,14 @@
   };
 
   // log-tail: on the log page, scroll the text area to its end once. When the text is close to Monit's 1 MiB limit the
-  // newest lines are not on the page at all, so a notice of ours says so. The text, the area and its form are untouched.
+  // newest lines may be missing, so show a warning. The text, the area and its form are untouched.
   const logTail = () => {
     const area = document.querySelector('#main textarea[readonly]');
     if (!area) return () => {};
     area.scrollTop = area.scrollHeight;
     let notice = null;
     if (new TextEncoder().encode(area.value).length >= LOG_NOTICE_BYTES) {
-      notice = own('p', { id: LOG_NOTICE_ID, textContent: 'Monit shows only the first 1 MiB of this log, so the newest lines are not on this page.' });
+      notice = own('p', { id: LOG_NOTICE_ID, textContent: 'Monit shows up to the first 1 MiB of this log. Newer lines may be missing.' });
       (area.form || area).before(notice);
     }
     return () => notice?.remove(); // The scroll position stays where it is.

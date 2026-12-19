@@ -34,7 +34,7 @@ Hands-on checks on a real dashboard that the automated suite cannot do. They are
 - Monit's security token lives ten minutes (settled by the local Monit 6.1.0 capture of 2026-12-11, not by a live dashboard): every response sets `securitytoken=...; Max-Age=600`. A confirmation answered more than ten minutes after the page loaded can be rejected by Monit as an invalid token; that is Monit's behaviour, not the script's.
 - With Problems only on and everything healthy on the live dashboard, confirm the page shows the "All N services OK" bar and that **Show all** is an obvious way back.
 
-- Open the live log page: it should open at its newest lines, and the 1 MiB notice should appear only if the log file has passed 1 MiB (check the file's size on the Monit host). If it does appear, Monit is cutting the log and the lines shown are the oldest ones.
+- Open the log page and check that it scrolls to the last displayed line. The notice should appear at 1,040,000 UTF-8 bytes of displayed text. It warns of possible truncation because Monit serves only the first 1 MiB.
 
 - On the live overview, confirm the summary line's counts match the table, including any not-monitored services, that it looks quiet under the banner in dark and light mode, and that the failing services' names link to the right pages.
 
