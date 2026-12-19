@@ -241,7 +241,7 @@ function command(method, params = {}, session = sessionId) {
   const id = ++nextId;
   return new Promise((resolve, reject) => {
     // Preserve the requesting test's stack across the asynchronous DevTools pipe.
-    const error = new Error(method);
+    const error = new Error(); error.name = method;
     pending.set(id, { resolve, reject, error });
     chrome.stdio[3].write(JSON.stringify({ id, sessionId: session, method, params }) + '\0');
   });
@@ -298,7 +298,7 @@ chrome.stdio[4].on('data', chunk => {
     if (call) {
       pending.delete(message.id);
       if (message.error) {
-        call.error.message += ': ' + message.error.message;
+        call.error.message = message.error.message;
         call.reject(call.error);
       } else call.resolve(message.result);
     } else if (message.method === 'Fetch.requestPaused') {
@@ -329,7 +329,7 @@ async function pollDocument(expression) {
   try {
     return await evaluate(expression);
   } catch (error) {
-    if (error.message === 'Runtime.evaluate: Inspected target navigated or closed') return false;
+    if (error.name === 'Runtime.evaluate' && error.message === 'Inspected target navigated or closed') return false;
     throw error;
   }
 }
