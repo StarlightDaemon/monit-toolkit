@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.37] — 2026-12-19
+
+- Narrow-window tables now reserves space beside footer links for the settings button. The browser suite checks wrapped links in both themes at phone widths.
+
 ## [0.3.36] — 2026-12-19
 
 - The log notice now warns that newer lines may be missing. The displayed byte count alone cannot establish truncation. Tests check the wording at the warning threshold and at 1 MiB.

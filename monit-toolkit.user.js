@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Monit Toolkit
 // @namespace    monit-toolkit
-// @version      0.3.36
+// @version      0.3.37
 // @license      MIT
 // @description  Lightweight, local-only theming and visual refinements for the native Monit web interface.
 // @include      http://*:2812/*
@@ -21,7 +21,7 @@
   const BUTTON_ID = 'monit-toolkit-toggle';
   const DEFAULT_THEME = 'dark';
   const TWEAK_ATTR = 'data-monit-toolkit-tweaks';
-  const VERSION = '0.3.36';
+  const VERSION = '0.3.37';
   const SETTINGS_KEY = 'monit-toolkit.settings.v1'; // JSON object of feature id -> boolean.
   const SETTINGS_ID = 'monit-toolkit-settings';
   const PANEL_ID = 'monit-toolkit-panel';
@@ -309,6 +309,8 @@
       }
       /* sticky-bar: the bar's text wraps in a narrow window and the bar is taller (about 100px measured in light mode at 375px). */
       html[${TWEAK_ATTR}~="sticky-bar"] { scroll-padding-top: 7rem; }
+      /* Leave the fixed gear (32px wide, 12px inset) clear of wrapped footer links. */
+      html[${TWEAK_ATTR}~="narrow-tables"] #footer { padding-right: 48px; }
       /* narrow-tables: a table cannot scroll itself, so it becomes a block that does (same 95% width, margins and cap as
          before) and its tbody becomes the table that is as wide as its content, at least the block. A table that fits looks
          the same; a wide one scrolls inside its own box instead of widening #main. Display only: it sits after the problems-only

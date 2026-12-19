@@ -47,7 +47,7 @@ Choices apply at once in this tab. Other tabs at the same Monit address pick the
 |---|---|---|
 | Align Status columns | on | The same first-column width in every overview table. |
 | Limit content width | on | Caps tables at 1400px. |
-| Narrow-window tables | on | A wide table scrolls sideways on its own instead of the whole page. |
+| Narrow-window tables | on | Wide tables scroll independently. Footer links stay clear of the settings button. |
 | Compact rows | off | Tighter rows. |
 | Sticky top bar | off | The top bar stays in view while scrolling. |
 | Wall display mode | off | On the overview, hides the bars and enlarges the text. Escape leaves it. |

@@ -1787,7 +1787,7 @@ try {
   await pressSubmit('after reset', goes('stop'), { ask: 'Stop sample-worker?', answer: false, sent: null });
   assert.equal(await stored(settingsKey), null);
   await evaluate('localStorage.removeItem(' + JSON.stringify(settingsKey) + ')');
-  // narrow-tables: a wide table scrolls inside its own box at a narrow width, and nothing else changes.
+  // narrow-tables: wide tables scroll inside their own boxes and the footer clears the gear.
   {
     // Tall window: the tables' own scrollbars (15px each here) must not tip the page over into a vertical scrollbar of its own, which would narrow every table by 15px in one measurement and not the other.
     const setView = async (width, height = 2000) => {
@@ -1844,6 +1844,20 @@ try {
         await setTheme(dark);
         await setView(375);
         assert.equal(await evaluate(narrowOn), true, label + ' on by default');
+        if (path === '/') {
+          for (const width of [320, 375, 412]) {
+            await setView(width, 800);
+            await evaluate('scrollTo(0, document.documentElement.scrollHeight)');
+            assert.equal(await evaluate(`(() => {
+              const gear = document.querySelector('#monit-toolkit-settings').getBoundingClientRect();
+              const links = [...document.querySelectorAll('#footer a')];
+              return links.length > 0 && links.every(a => [...a.getClientRects()].every(r =>
+                r.right <= gear.left && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === a));
+            })()`), true, label + ' footer links clear of settings at ' + width);
+          }
+          await evaluate('scrollTo(0, 0)');
+          await setView(375);
+        }
         const on = await measure();
         await setFeature('narrow-tables', false);
         const off = await measure();
